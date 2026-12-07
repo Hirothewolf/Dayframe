@@ -157,8 +157,8 @@ if (explicitInstaller)
 
 if (args.Length < 4 || args.Length > 5)
 {
-    Console.Error.WriteLine("Usage: RuntimeLab.Frontend [WORKSPACE SESSION_ID ASSET_DIRECTORY OUTPUT_DIRECTORY [--smoke|--interaction|--nap|--food|--social|--transition|--buy-build|--navigation|--persistence|--character-creation|--npc-expansion|--fame|--vm-diagnostics|--switch-neighbourhood|--pets|--residents|--travel]]");
-    Console.Error.WriteLine("   or: RuntimeLab.Frontend --installer [WORKSPACE ASSET_DIRECTORY OUTPUT_DIRECTORY]");
+    Console.Error.WriteLine("Usage: Dayframe [WORKSPACE SESSION_ID ASSET_DIRECTORY OUTPUT_DIRECTORY [--smoke|--interaction|--nap|--food|--social|--transition|--buy-build|--navigation|--persistence|--character-creation|--npc-expansion|--fame|--vm-diagnostics|--switch-neighbourhood|--pets|--residents|--travel]]");
+    Console.Error.WriteLine("   or: Dayframe --installer [WORKSPACE ASSET_DIRECTORY OUTPUT_DIRECTORY]");
     return 2;
 }
 if (args.Length == 5 && args[4] is not ("--smoke" or "--interaction" or "--nap" or "--food" or "--social" or "--transition" or "--buy-build" or "--navigation" or "--persistence" or "--character-creation" or "--npc-expansion" or "--fame" or "--vm-diagnostics" or "--switch-neighbourhood" or "--pets" or "--residents" or "--travel")) return 2;

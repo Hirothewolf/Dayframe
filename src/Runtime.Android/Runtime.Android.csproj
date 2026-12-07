@@ -8,10 +8,10 @@
     <AssemblyName>Dayframe.Android</AssemblyName>
     <RootNamespace>RuntimeLab.AndroidHost</RootNamespace>
     <ApplicationId>org.dayframe.lsr</ApplicationId>
-    <ApplicationVersion>1</ApplicationVersion>
-    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
-    <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
-    <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
+    <ApplicationVersion Condition="'$(ApplicationVersion)' == ''">1</ApplicationVersion>
+    <ApplicationDisplayVersion Condition="'$(ApplicationDisplayVersion)' == ''">0.1.0-beta.1</ApplicationDisplayVersion>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">android-arm64</RuntimeIdentifier>
+    <RuntimeIdentifiers>$(RuntimeIdentifier)</RuntimeIdentifiers>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <PublishAot>false</PublishAot>
     <PublishTrimmed>false</PublishTrimmed>

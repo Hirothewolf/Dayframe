@@ -1,0 +1,154 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repo-hygiene:
+    name: Repository Hygiene
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify MPL-2.0 files and zero proprietary assets
+        run: |
+          set -euo pipefail
+          for f in LICENSE CREDITS.md THIRD_PARTY_NOTICES.md packaging/linux/dayframe.desktop packaging/linux/dayframe.png assets/icons/windows/dayframe.ico; do
+            test -f "$f" || { echo "Missing required repository file: $f"; exit 1; }
+          done
+          python3 - <<'PY'
+          import subprocess, sys
+          files = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
+          bad_ext = (".iff", ".far", ".cab", ".hdr", ".sav", ".fam", ".pub", ".xa", ".mp3", ".wav", ".skn", ".cmx", ".cfp")
+          bad = [
+              f for f in files
+              if f.lower().endswith(bad_ext)
+              or "plumb" in f.lower()
+              or any(seg in f.lower().split("/") for seg in ("userdata", "gamedata", "expansionpack", "local-data"))
+          ]
+          if bad:
+              print("Forbidden tracked files detected:", *bad, sep="\n  - ", file=sys.stderr)
+              sys.exit(1)
+          print(f"Hygiene OK: {len(files)} tracked files checked, 0 forbidden items.")
+          PY
+
+  desktop-windows:
+    name: Desktop Windows (win-x64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+
+      - name: Build solution (Release)
+        run: dotnet build Dayframe.sln -c Release -p:NuGetAudit=false
+
+      - name: Publish portable win-x64 bundle
+        run: |
+          dotnet publish src/Runtime.Frontend/Runtime.Frontend.csproj `
+            -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=false -p:DebugType=none -p:DebugSymbols=false -p:NuGetAudit=false `
+            -o dist/win-x64
+
+      - name: Audit Windows bundle
+        run: python scripts/audit_release_artifacts.py --desktop dist/win-x64 --os windows
+
+  desktop-linux:
+    name: Desktop Linux (${{ matrix.rid }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: linux-x64
+            runner: ubuntu-24.04
+            arch: x86_64
+          - rid: linux-arm64
+            runner: ubuntu-24.04-arm
+            arch: aarch64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+
+      - name: Install native SDL2 and OpenAL runtime libraries (ARM64)
+        if: matrix.rid == 'linux-arm64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsdl2-2.0-0 libopenal1
+
+      - name: Build solution (Release)
+        run: dotnet build Dayframe.sln -c Release -p:NuGetAudit=false
+
+      - name: Publish portable ${{ matrix.rid }} bundle
+        run: |
+          dotnet publish src/Runtime.Frontend/Runtime.Frontend.csproj \
+            -c Release -r ${{ matrix.rid }} --self-contained true \
+            -p:PublishSingleFile=false -p:DebugType=none -p:DebugSymbols=false -p:NuGetAudit=false \
+            -o dist/${{ matrix.rid }}
+
+      - name: Bundle ARM64 native SDL2 and OpenAL libraries
+        if: matrix.rid == 'linux-arm64'
+        run: |
+          set -euo pipefail
+          LIB_DIR="/usr/lib/aarch64-linux-gnu"
+          cp -L "$LIB_DIR/libSDL2-2.0.so.0" "dist/linux-arm64/libSDL2-2.0.so.0"
+          cp -L "$LIB_DIR/libopenal.so.1" "dist/linux-arm64/libopenal.so.1"
+          cp -L "$LIB_DIR/libopenal.so.1" "dist/linux-arm64/libopenal.so"
+
+      - name: Audit Linux bundle
+        run: python3 scripts/audit_release_artifacts.py --desktop dist/${{ matrix.rid }} --os linux
+
+  android:
+    name: Android APK (${{ matrix.abi }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: android-arm64
+            abi: arm64-v8a
+          - rid: android-x64
+            abi: x86_64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+
+      - name: Install .NET Android workload
+        run: dotnet workload install android
+
+      - name: Build Release APK (test-signed PR verification)
+        run: |
+          dotnet build src/Runtime.Android/Runtime.Android.csproj \
+            -c Release -t:SignAndroidPackage \
+            -p:RuntimeIdentifier=${{ matrix.rid }} \
+            -p:NuGetAudit=false
+
+      - name: Audit Release APK (blocking)
+        run: |
+          set -euo pipefail
+          APK=$(find src/Runtime.Android/bin/Release -name "*-Signed.apk" | head -n 1)
+          DLL=$(find src/Runtime.Android/bin/Release -name "Dayframe.Android.dll" | head -n 1)
+          echo "Auditing APK: $APK (DLL: $DLL)"
+          python3 scripts/audit_release_artifacts.py --apk "$APK" --abi "${{ matrix.abi }}" --dll "$DLL"

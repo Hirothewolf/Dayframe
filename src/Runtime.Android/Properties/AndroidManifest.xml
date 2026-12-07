@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
           package="org.dayframe.lsr"
-          android:versionCode="1"
-          android:versionName="0.1.0"
           android:installLocation="auto">
   <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
   <uses-feature android:glEsVersion="0x00020000" android:required="true" />

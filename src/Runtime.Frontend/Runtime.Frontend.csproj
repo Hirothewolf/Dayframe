@@ -4,7 +4,11 @@
     <TargetFramework>net9.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <AssemblyName>RuntimeLab.Frontend</AssemblyName>
+    <AssemblyName>Dayframe</AssemblyName>
+    <RootNamespace>RuntimeLab.Frontend</RootNamespace>
+    <Product>Dayframe</Product>
+    <Title>Dayframe</Title>
+    <Version Condition="'$(Version)' == ''">0.1.0-beta.1</Version>
     <ApplicationIcon>..\..\assets\icons\windows\dayframe.ico</ApplicationIcon>
     <PublishAot>false</PublishAot>
     <PublishTrimmed>false</PublishTrimmed>

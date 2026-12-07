@@ -1,0 +1,333 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version_tag:
+        description: "Release version tag (e.g. v0.1.0-beta.1)"
+        required: true
+        default: "v0.1.0-beta.1"
+      publish_release:
+        description: "Create GitHub Release (leave unchecked for dry-run artifacts only)"
+        type: boolean
+        default: false
+
+jobs:
+  prepare:
+    name: Prepare Release Metadata
+    runs-on: ubuntu-24.04
+    outputs:
+      version_tag: ${{ steps.meta.outputs.version_tag }}
+      clean_version: ${{ steps.meta.outputs.clean_version }}
+      android_version_code: ${{ steps.meta.outputs.android_version_code }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+      should_publish: ${{ steps.meta.outputs.should_publish }}
+    steps:
+      - name: Resolve version and pre-release flag
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${{ github.ref_name }}"
+            PUBLISH="true"
+          else
+            TAG="${{ inputs.version_tag }}"
+            PUBLISH="${{ inputs.publish_release }}"
+          fi
+
+          CLEAN="${TAG#v}"
+          LOW="${TAG,,}"
+          if [[ "$LOW" =~ -(alpha|beta|rc) ]]; then
+            PRERELEASE="true"
+          else
+            PRERELEASE="false"
+          fi
+
+          # Monotonic Android versionCode derived from semver + run number fallback.
+          VCODE="${{ github.run_number }}"
+          if [[ "$CLEAN" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+            MAJOR="${BASH_REMATCH[1]}"
+            MINOR="${BASH_REMATCH[2]}"
+            PATCH="${BASH_REMATCH[3]}"
+            BETA_NUM=99
+            if [[ "$LOW" =~ -(alpha|beta|rc)\.?([0-9]+) ]]; then
+              BETA_NUM="${BASH_REMATCH[2]}"
+            elif [ "$PRERELEASE" = "true" ]; then
+              BETA_NUM=1
+            fi
+            VCODE=$(( MAJOR * 1000000 + MINOR * 10000 + PATCH * 100 + BETA_NUM ))
+            if [ "$VCODE" -lt 1 ]; then VCODE=1; fi
+          fi
+
+          echo "version_tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "clean_version=$CLEAN" >> "$GITHUB_OUTPUT"
+          echo "android_version_code=$VCODE" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "should_publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+          echo "Resolved: tag=$TAG clean=$CLEAN versionCode=$VCODE prerelease=$PRERELEASE publish=$PUBLISH"
+
+  build-windows:
+    name: Build Windows (win-x64)
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+
+      - name: Publish portable win-x64
+        run: |
+          $ver = "${{ needs.prepare.outputs.clean_version }}"
+          dotnet publish src/Runtime.Frontend/Runtime.Frontend.csproj `
+            -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=false -p:DebugType=none -p:DebugSymbols=false `
+            -p:NuGetAudit=false -p:Version="$ver" `
+            -o dist/Dayframe
+          Copy-Item LICENSE, CREDITS.md, THIRD_PARTY_NOTICES.md dist/Dayframe/
+
+      - name: Audit Windows bundle (blocking)
+        run: python scripts/audit_release_artifacts.py --desktop dist/Dayframe --os windows
+
+      - name: Package win-x64 zip
+        run: |
+          New-Item -ItemType Directory -Path release-assets -Force | Out-Null
+          $zip = "release-assets/Dayframe-${{ needs.prepare.outputs.version_tag }}-win-x64.zip"
+          Compress-Archive -Path "dist/Dayframe/*" -DestinationPath $zip -CompressionLevel Optimal
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-win-x64
+          path: release-assets/*.zip
+
+  build-linux:
+    name: Build Linux (${{ matrix.rid }})
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: linux-x64
+            runner: ubuntu-24.04
+            appimage_arch: x86_64
+          - rid: linux-arm64
+            runner: ubuntu-24.04-arm
+            appimage_arch: aarch64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+
+      - name: Install native SDL2 and OpenAL libraries (ARM64)
+        if: matrix.rid == 'linux-arm64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsdl2-2.0-0 libopenal1
+
+      - name: Publish self-contained ${{ matrix.rid }}
+        run: |
+          set -euo pipefail
+          dotnet publish src/Runtime.Frontend/Runtime.Frontend.csproj \
+            -c Release -r ${{ matrix.rid }} --self-contained true \
+            -p:PublishSingleFile=false -p:DebugType=none -p:DebugSymbols=false \
+            -p:NuGetAudit=false -p:Version="${{ needs.prepare.outputs.clean_version }}" \
+            -o dist/Dayframe
+          chmod +x dist/Dayframe/Dayframe
+          cp LICENSE CREDITS.md THIRD_PARTY_NOTICES.md dist/Dayframe/
+
+      - name: Bundle ARM64 native SDL2 and OpenAL libraries
+        if: matrix.rid == 'linux-arm64'
+        run: |
+          set -euo pipefail
+          LIB_DIR="/usr/lib/aarch64-linux-gnu"
+          cp -L "$LIB_DIR/libSDL2-2.0.so.0" "dist/Dayframe/libSDL2-2.0.so.0"
+          cp -L "$LIB_DIR/libopenal.so.1" "dist/Dayframe/libopenal.so.1"
+          cp -L "$LIB_DIR/libopenal.so.1" "dist/Dayframe/libopenal.so"
+
+      - name: Audit Linux bundle (blocking)
+        run: python3 scripts/audit_release_artifacts.py --desktop dist/Dayframe --os linux
+
+      - name: Package tar.gz and AppImage
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          TAG="${{ needs.prepare.outputs.version_tag }}"
+          RID="${{ matrix.rid }}"
+          ARCH="${{ matrix.appimage_arch }}"
+
+          # 1. Portable tar.gz
+          tar -C dist -czf "release-assets/Dayframe-${TAG}-${RID}.tar.gz" Dayframe
+
+          # 2. AppImage (freestanding AppDir with dayframe.desktop + 512x512 icon)
+          APPDIR="dist/Dayframe.AppDir"
+          mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" "$APPDIR/usr/share/icons/hicolor/512x512/apps"
+          cp -a dist/Dayframe/. "$APPDIR/usr/bin/"
+          cp packaging/linux/dayframe.desktop "$APPDIR/dayframe.desktop"
+          cp packaging/linux/dayframe.png "$APPDIR/dayframe.png"
+          cp packaging/linux/dayframe.png "$APPDIR/.DirIcon"
+          cp packaging/linux/dayframe.png "$APPDIR/usr/share/icons/hicolor/512x512/apps/dayframe.png"
+
+          cat > "$APPDIR/AppRun" <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          HERE="$(dirname "$(readlink -f "$0")")"
+          export LD_LIBRARY_PATH="$HERE/usr/lib:$HERE/usr/bin:${LD_LIBRARY_PATH:-}"
+          exec "$HERE/usr/bin/Dayframe" "$@"
+          EOF
+          chmod +x "$APPDIR/AppRun"
+
+          curl -fSL "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${ARCH}.AppImage" \
+            -o "$RUNNER_TEMP/appimagetool.AppImage"
+          chmod +x "$RUNNER_TEMP/appimagetool.AppImage"
+
+          APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$ARCH" "$RUNNER_TEMP/appimagetool.AppImage" \
+            "$APPDIR" "release-assets/Dayframe-${TAG}-${RID}.AppImage"
+          chmod +x "release-assets/Dayframe-${TAG}-${RID}.AppImage"
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.rid }}
+          path: |
+            release-assets/*.AppImage
+            release-assets/*.tar.gz
+
+  build-android:
+    name: Build Android APK (${{ matrix.abi }})
+    needs: prepare
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: android-arm64
+            abi: arm64-v8a
+          - rid: android-x64
+            abi: x86_64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+
+      - name: Install .NET Android workload
+        run: dotnet workload install android
+
+      - name: Build and sign Release APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          DISP_VER="${{ needs.prepare.outputs.clean_version }}"
+          VER_CODE="${{ needs.prepare.outputs.android_version_code }}"
+
+          SIGN_ARGS=()
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ] && [ -n "${ANDROID_KEYSTORE_PASSWORD:-}" ] && [ -n "${ANDROID_KEY_ALIAS:-}" ] && [ -n "${ANDROID_KEY_PASSWORD:-}" ]; then
+            KS_PATH="$RUNNER_TEMP/dayframe-release.keystore"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KS_PATH"
+            chmod 600 "$KS_PATH"
+            SIGN_ARGS+=(
+              "-p:AndroidKeyStore=true"
+              "-p:AndroidSigningKeyStore=$KS_PATH"
+              "-p:AndroidSigningKeyAlias=$ANDROID_KEY_ALIAS"
+              "-p:AndroidSigningStorePass=$ANDROID_KEYSTORE_PASSWORD"
+              "-p:AndroidSigningKeyPass=$ANDROID_KEY_PASSWORD"
+            )
+            echo "Signing Android APK (${{ matrix.abi }}) with release keystore secret."
+          else
+            echo "::warning::Release keystore secrets not set; falling back to default .NET Android test signing."
+          fi
+
+          dotnet build src/Runtime.Android/Runtime.Android.csproj \
+            -c Release -t:SignAndroidPackage \
+            -p:RuntimeIdentifier=${{ matrix.rid }} \
+            -p:ApplicationDisplayVersion="$DISP_VER" \
+            -p:ApplicationVersion="$VER_CODE" \
+            -p:NuGetAudit=false \
+            "${SIGN_ARGS[@]}"
+
+      - name: Cleanup temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/dayframe-release.keystore"
+
+      - name: Audit Release APK (blocking)
+        run: |
+          set -euo pipefail
+          APK=$(find src/Runtime.Android/bin/Release -name "*-Signed.apk" | head -n 1)
+          DLL=$(find src/Runtime.Android/bin/Release -name "Dayframe.Android.dll" | head -n 1)
+          python3 scripts/audit_release_artifacts.py --apk "$APK" --abi "${{ matrix.abi }}" --dll "$DLL"
+          mkdir -p release-assets
+          cp "$APK" "release-assets/Dayframe-${{ needs.prepare.outputs.version_tag }}-android-${{ matrix.abi }}.apk"
+
+      - name: Upload Android artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-android-${{ matrix.abi }}
+          path: release-assets/*.apk
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [prepare, build-windows, build-linux, build-android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: collected-artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          cd collected-artifacts
+          sha256sum Dayframe-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload combined checksummed artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dayframe-${{ needs.prepare.outputs.version_tag }}-all
+          path: collected-artifacts/*
+
+      - name: Create GitHub Release
+        if: needs.prepare.outputs.should_publish == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.version_tag }}
+          name: Dayframe ${{ needs.prepare.outputs.version_tag }}
+          prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
+          generate_release_notes: true
+          files: collected-artifacts/*
+          body: |
+            ## Dayframe ${{ needs.prepare.outputs.version_tag }}
+
+            > **Bring Your Own Assets (BYOA):** Dayframe does not ship any copyrighted files from *The Sims 1*. On first launch, the guided importer copies or extracts assets from your own legally owned copy (folder, Complete Collection media, or `.zip`).
+
+            ### Downloads
+            - **Android (`arm64-v8a`):** modern Android phones & tablets (recommended).
+            - **Android (`x86_64`):** Android emulators, Chromebooks, and x86_64 tablets.
+            - **Windows (`win-x64`):** portable `.zip` — extract and double-click `Dayframe.exe`.
+            - **Linux (`linux-x64` / `linux-arm64`):** self-contained `.AppImage` (`chmod +x` and run) or portable `.tar.gz`.
+
+            Verify file integrity with `SHA256SUMS.txt`.
