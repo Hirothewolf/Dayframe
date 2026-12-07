@@ -411,9 +411,7 @@ internal static class AndroidSafImporter
         bool existingSaves = HasExistingUserSaves(workspaceDir);
         long availBytes = GetAvailableSpaceBytes(workspaceDir);
 
-        using var pfd = resolver.OpenFileDescriptor(zipUri, "r")
-            ?? throw new IOException("Unable to open selected .zip file.");
-        using var fs = OpenSeekableStream(pfd);
+        using var fs = OpenSeekableStream(resolver, zipUri);
         using var archive = new ZipArchive(fs, ZipArchiveMode.Read, leaveOpen: true);
 
         // Check if this ZIP contains InstallShield media (data1.hdr + data1.cab).
@@ -424,8 +422,8 @@ internal static class AndroidSafImporter
         foreach (var e in archive.Entries)
         {
             ct.ThrowIfCancellationRequested();
-            if (string.IsNullOrEmpty(e.Name)) continue;
-            var name = e.Name;
+            var name = GetZipEntryFileName(e.FullName);
+            if (string.IsNullOrEmpty(name)) continue;
             if (name.Equals("data1.hdr", StringComparison.OrdinalIgnoreCase) && hdrEntryName == null)
                 hdrEntryName = e.FullName;
             else if (TryParseCabVolumeNumber(name, out int vol))
@@ -457,7 +455,7 @@ internal static class AndroidSafImporter
         foreach (var e in archive.Entries)
         {
             ct.ThrowIfCancellationRequested();
-            if (string.IsNullOrEmpty(e.Name)) continue;
+            if (string.IsNullOrEmpty(GetZipEntryFileName(e.FullName))) continue;
             if (!TryNormalizeZipEntryPath(e.FullName, rootPrefix, out var canonRel, out var topDir, out bool isNeighborhood))
                 continue;
 
@@ -763,9 +761,7 @@ internal static class AndroidSafImporter
         Action<SafImportProgress> onProgress,
         CancellationToken ct)
     {
-        using var pfd = resolver.OpenFileDescriptor(inspection.SourceUri, "r")
-            ?? throw new IOException("Unable to open selected .zip file.");
-        using var fs = OpenSeekableStream(pfd);
+        using var fs = OpenSeekableStream(resolver, inspection.SourceUri);
         using var archive = new ZipArchive(fs, ZipArchiveMode.Read, leaveOpen: true);
 
         var buf = new byte[CopyBufferSize];
@@ -776,7 +772,7 @@ internal static class AndroidSafImporter
         foreach (var entry in archive.Entries)
         {
             ct.ThrowIfCancellationRequested();
-            if (string.IsNullOrEmpty(entry.Name)) continue;
+            if (string.IsNullOrEmpty(GetZipEntryFileName(entry.FullName))) continue;
             if (!TryNormalizeZipEntryPath(entry.FullName, prefix, out var canonRel, out _, out bool isNeighborhood))
                 continue;
 
@@ -833,9 +829,7 @@ internal static class AndroidSafImporter
         Directory.CreateDirectory(cabTempDir);
         try
         {
-            using var pfd = resolver.OpenFileDescriptor(inspection.SourceUri, "r")
-                ?? throw new IOException("Unable to open selected .zip file.");
-            using var fs = OpenSeekableStream(pfd);
+            using var fs = OpenSeekableStream(resolver, inspection.SourceUri);
             using var archive = new ZipArchive(fs, ZipArchiveMode.Read, leaveOpen: true);
             using var provider = new ZipArchiveMediaVolumeProvider(
                 archive, inspection.ZipCabHeaderEntry!, inspection.ZipCabVolumeEntries!, cabTempDir);
@@ -1025,8 +1019,43 @@ internal static class AndroidSafImporter
         }
     }
 
+    private static string GetZipEntryFileName(string fullName)
+    {
+        if (string.IsNullOrEmpty(fullName)) return "";
+        var clean = fullName.Replace('\\', '/');
+        if (clean.EndsWith('/')) return "";
+        int slash = clean.LastIndexOf('/');
+        return slash >= 0 ? clean[(slash + 1)..] : clean;
+    }
+
     private static string DetectZipRootPrefix(ZipArchive archive)
     {
+        // 1. Direct sentinel match: works with 0, 1, 2 or N wrapper folders and ignores top-level READMEs.
+        string? bestPrefix = null;
+        foreach (var e in archive.Entries)
+        {
+            var clean = e.FullName.Replace('\\', '/').TrimStart('/');
+            if (string.IsNullOrEmpty(clean) || clean.EndsWith('/')) continue;
+            if (clean.StartsWith("__MACOSX/", StringComparison.OrdinalIgnoreCase)) continue;
+
+            foreach (var marker in new[] { "GameData/Global/Global.far", "GameData/Objects/Objects.far", "GameData/floors.iff" })
+            {
+                if (clean.Equals(marker, StringComparison.OrdinalIgnoreCase))
+                    return "";
+                var slashMarker = "/" + marker;
+                int idx = clean.IndexOf(slashMarker, StringComparison.OrdinalIgnoreCase);
+                if (idx >= 0)
+                {
+                    var candidate = clean[..(idx + 1)];
+                    if (bestPrefix == null || candidate.Length < bestPrefix.Length)
+                        bestPrefix = candidate;
+                }
+            }
+        }
+        if (bestPrefix != null)
+            return bestPrefix;
+
+        // 2. Fallback: single common wrapper folder.
         var topFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         bool hasDirectKnownTop = false;
 
@@ -1186,13 +1215,32 @@ internal static class AndroidSafImporter
         return int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out number) && number >= 1;
     }
 
-    private static FileStream OpenSeekableStream(ParcelFileDescriptor pfd)
+    private static FileStream OpenSeekableStream(ContentResolver resolver, Android.Net.Uri uri)
     {
-        var handle = new SafeFileHandle((nint)pfd.Fd, ownsHandle: false);
-        var fs = new FileStream(handle, FileAccess.Read, 65536, isAsync: false);
-        if (!fs.CanSeek)
-            throw new IOException("Selected archive provider does not support seekable file access.");
-        return fs;
+        using var pfd = resolver.OpenFileDescriptor(uri, "r")
+            ?? throw new IOException("Unable to open selected file descriptor.");
+        int rawFd = pfd.DetachFd();
+        if (rawFd < 0)
+            throw new IOException("Unable to detach native file descriptor from SAF provider.");
+
+        var handle = new SafeFileHandle((nint)rawFd, ownsHandle: true);
+        FileStream? fs = null;
+        try
+        {
+            fs = new FileStream(handle, FileAccess.Read, 65536, isAsync: false);
+            if (!fs.CanSeek)
+                throw new IOException("Selected archive provider does not support seekable file access.");
+            // Verify actual lseek/fstat support on the underlying fd (catches non-seekable pipes).
+            _ = fs.Length;
+            fs.Seek(0, SeekOrigin.Begin);
+            return fs;
+        }
+        catch
+        {
+            if (fs != null) fs.Dispose();
+            else handle.Dispose();
+            throw;
+        }
     }
 
     private static string FormatTreeLabel(Android.Net.Uri treeUri, string rootDocId)
@@ -1284,8 +1332,7 @@ internal static class AndroidSafImporter
             if (!volumes.TryGetValue(volumeNumber, out var v))
                 throw new FileNotFoundException($"Missing volume data{volumeNumber}.cab.");
             var uri = DocumentsContract.BuildDocumentUriUsingTree(treeUri, v.DocId)!;
-            var pfd = resolver.OpenFileDescriptor(uri, "r") ?? throw new IOException($"Unable to open data{volumeNumber}.cab.");
-            return new OwnedPfdStream(pfd);
+            return OpenSeekableStream(resolver, uri);
         }
 
         public MediaSourceFingerprint CaptureFingerprint() => new(SourceKind, []);
@@ -1338,8 +1385,25 @@ internal static class AndroidSafImporter
         {
             if (!volumeEntryNames.TryGetValue(volumeNumber, out var name))
                 throw new FileNotFoundException($"Missing data{volumeNumber}.cab in .zip.");
+            var entry = archive.GetEntry(name) ?? throw new FileNotFoundException(name);
+
+            // Inspection mode (tempDir == null): InstallShieldCabReader.Inspect only reads the
+            // 0x54-byte volume header at offset 0. Read only the first 512 bytes in memory (0 disk I/O).
             if (string.IsNullOrEmpty(tempDir))
-                throw new InvalidOperationException("Volume stream requires tempDir during extraction.");
+            {
+                var headerBuf = new byte[512];
+                int total = 0;
+                using (var src = entry.Open())
+                {
+                    while (total < headerBuf.Length)
+                    {
+                        int r = src.Read(headerBuf, total, headerBuf.Length - total);
+                        if (r <= 0) break;
+                        total += r;
+                    }
+                }
+                return new MemoryStream(headerBuf, 0, total, writable: false);
+            }
 
             if (!cachedFiles.TryGetValue(volumeNumber, out var path) || !File.Exists(path))
             {
@@ -1351,7 +1415,6 @@ internal static class AndroidSafImporter
                 cachedFiles.Clear();
 
                 path = Path.Combine(tempDir, $"data{volumeNumber}.cab");
-                var entry = archive.GetEntry(name) ?? throw new FileNotFoundException(name);
                 using (var src = entry.Open())
                 using (var dst = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, CopyBufferSize))
                 {
@@ -1372,26 +1435,6 @@ internal static class AndroidSafImporter
                 try { if (File.Exists(old)) File.Delete(old); } catch { }
             }
             cachedFiles.Clear();
-        }
-    }
-
-    private sealed class OwnedPfdStream : FileStream
-    {
-        private readonly ParcelFileDescriptor pfd;
-
-        public OwnedPfdStream(ParcelFileDescriptor pfd)
-            : base(new SafeFileHandle((nint)pfd.Fd, ownsHandle: false), FileAccess.Read, 65536, isAsync: false)
-        {
-            this.pfd = pfd;
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            base.Dispose(disposing);
-            if (disposing)
-            {
-                try { pfd.Close(); } catch { }
-            }
         }
     }
 }
