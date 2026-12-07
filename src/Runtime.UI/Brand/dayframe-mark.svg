@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Dayframe LSR original mark: square 4-pane window with upper-right sun disc. Never rotated into a diamond. -->
+  <rect x="8" y="10" width="46" height="46" rx="8" fill="#1D303B" stroke="#F3F1EA" stroke-width="3"/>
+  <rect x="14" y="16" width="15" height="15" rx="2" fill="#438984"/>
+  <rect x="33" y="16" width="15" height="15" rx="2" fill="#DCE5E2"/>
+  <rect x="14" y="35" width="15" height="15" rx="2" fill="#DCE5E2"/>
+  <rect x="33" y="35" width="15" height="15" rx="2" fill="#438984"/>
+  <circle cx="50" cy="14" r="9" fill="#E9B75E" stroke="#1D303B" stroke-width="2.5"/>
+</svg>

@@ -1,0 +1,73 @@
+# Build outputs
+bin/
+obj/
+out/
+publish/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+.vscode/
+.idea/
+
+# Local toolchains and caches
+.tools/
+packages/
+*.nupkg
+*.snupkg
+
+# Android signing & packages
+*.apk
+*.aab
+*.apks
+*.keystore
+*.jks
+*.p12
+*.pem
+local.properties
+
+# Proprietary game data, user saves, personal config (NEVER commit)
+local-data/
+UserData*/
+Expansion*/
+GameData*/
+Music*/
+SoundData*/
+Downloads*/
+*.iff
+*.far
+*.cab
+*.hdr
+*.sav
+*.fam
+*.pub
+*.bmp
+*.cmx
+*.skn
+*.cfp
+*.xa
+*.mp3
+*.wav
+config.ini
+settings.json
+
+# Scratch, logs, captures, private research
+artifacts/
+evidence/
+recovery/
+logs/
+*.log
+*.dmp
+*.nettrace
+*.trace
+*.perf
+CLAUDE.md
+docs/DECISIONS.md
+
+# OS / Editor clutter
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~

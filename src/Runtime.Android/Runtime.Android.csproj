@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Dayframe.Android</AssemblyName>
+    <RootNamespace>RuntimeLab.AndroidHost</RootNamespace>
+    <ApplicationId>org.dayframe.lsr</ApplicationId>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+    <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <PublishAot>false</PublishAot>
+    <PublishTrimmed>false</PublishTrimmed>
+    <RunAOTCompilation>false</RunAOTCompilation>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+    <AndroidLinkMode>None</AndroidLinkMode>
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <AndroidUseAapt2>true</AndroidUseAapt2>
+    <_GetChildProjectCopyToOutputDirectoryItems>false</_GetChildProjectCopyToOutputDirectoryItems>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
+    <UseInterpreter>false</UseInterpreter>
+    <AndroidUseInterpreter>false</AndroidUseInterpreter>
+    <AndroidIncludeDebugSymbols>false</AndroidIncludeDebugSymbols>
+    <AndroidUseAssemblyStore>true</AndroidUseAssemblyStore>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(DayframeProfile)' == 'true'">
+    <AndroidEnableProfiler>true</AndroidEnableProfiler>
+    <AndroidIncludeDebugSymbols>false</AndroidIncludeDebugSymbols>
+    <DiagnosticAddress>127.0.0.1</DiagnosticAddress>
+    <DiagnosticPort>9000</DiagnosticPort>
+    <DiagnosticSuspend>false</DiagnosticSuspend>
+    <DiagnosticListenMode>connect</DiagnosticListenMode>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Runtime.Storage/Runtime.Storage.csproj" />
+    <ProjectReference Include="../Runtime.Imaging/Runtime.Imaging.csproj" />
+    <ProjectReference Include="../Runtime.UI/Runtime.UI.csproj" />
+    <ProjectReference Include="../../engine/Simitone/Simitone.Client/Simitone.Client.csproj" />
+    <PackageReference Include="MonoGame.Framework.Android" Version="3.8.4" />
+    <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.4" ExcludeAssets="all" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+    <Compile Include="..\Runtime.DebugBridge\**\*.cs" LinkBase="DebugBridge" />
+  </ItemGroup>
+</Project>

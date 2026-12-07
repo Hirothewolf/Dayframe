@@ -1,0 +1,86 @@
+﻿using System;
+using FSO.Content;
+using FSO.Files.Formats.IFF;
+using FSO.Files.Formats.IFF.Chunks;
+using FSO.SimAntics.Primitives;
+
+namespace FSO.SimAntics.Engine
+{
+    public class VMTranslator
+    {
+        private static VMTranslator _INSTANCE;
+        public static VMTranslator INSTANCE
+        {
+            get
+            {
+                if (_INSTANCE == null) _INSTANCE = new VMTranslator();
+                return _INSTANCE;
+            }
+            set
+            {
+                _INSTANCE = value;
+            }
+        }
+
+        public virtual VMRoutine Assemble(BHAV bhav, GameIffResource res){
+            var routine = new VMRoutine();
+            PopulateRoutineFields(bhav, routine);
+            return routine;
+        }
+
+        protected void PopulateRoutineFields(BHAV bhav, VMRoutine routine)
+        {
+            routine.Locals = bhav.Locals;
+            routine.Arguments = bhav.Args;
+            routine.Type = bhav.Type;
+            routine.ID = bhav.ChunkID;
+            routine.Chunk = bhav;
+            routine.Rti = new VMFunctionRTI
+            {
+                Name = bhav.ChunkLabel
+            };
+
+            VMInstruction[] instructions = new VMInstruction[bhav.Instructions.Length];
+            for (var i = 0; i < bhav.Instructions.Length; i++)
+            {
+                var bhavInstruction = bhav.Instructions[i];
+                var instruction = new VMInstruction();
+
+                instruction.Index = (byte)i;
+                // FS-11 (QE-2): in TS1 bit 15 of a node opcode is only a breakpoint marker that the game clears before it
+                // runs the node, so the node runs as its low 15 bits (0xFFFF runs as 0x7FFF). It does not become a
+                // FreeSO IDE breakpoint. Other games keep the raw opcode.
+                instruction.Opcode = IffFile.TargetTS1 ? (ushort)(bhavInstruction.Opcode & 0x7FFF) : bhavInstruction.Opcode;
+                instruction.Operand = null;
+                instruction.FalsePointer = bhavInstruction.FalsePointer;
+                instruction.TruePointer = bhavInstruction.TruePointer;
+                instruction.Breakpoint = bhavInstruction.Breakpoint;
+                instruction.Function = routine;
+
+                /** Routine call **/
+                if (instruction.Opcode >= 256)
+                {
+                    var operand = new VMSubRoutineOperand();
+                    operand.Read(bhavInstruction.Operand);
+                    instruction.Operand = operand;
+                }
+                else
+                {
+                    var primitive = VMContext.Primitives[instruction.Opcode];
+                    if (primitive != null)
+                    {
+                        if (primitive.OperandModel != null)
+                        {
+                            VMPrimitiveOperand operand = (VMPrimitiveOperand)Activator.CreateInstance(primitive.OperandModel);
+                            operand.Read(bhavInstruction.Operand);
+                            instruction.Operand = operand;
+                        }
+                    }
+                }
+                instructions[i] = instruction;
+
+            }
+            routine.Instructions = instructions;
+        }
+    }
+}
