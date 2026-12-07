@@ -5,10 +5,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>RuntimeLab.Frontend</AssemblyName>
+    <ApplicationIcon>..\..\assets\icons\windows\dayframe.ico</ApplicationIcon>
     <PublishAot>false</PublishAot>
     <PublishTrimmed>false</PublishTrimmed>
     <_GetChildProjectCopyToOutputDirectoryItems>false</_GetChildProjectCopyToOutputDirectoryItems>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\assets\icons\windows\Icon.bmp" LogicalName="Icon.bmp" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Runtime.Storage/Runtime.Storage.csproj" />
     <ProjectReference Include="../Runtime.Imaging/Runtime.Imaging.csproj" />

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Dayframe
+GenericName=Life Simulation Runtime
+Comment=Open-source clean-room runtime for The Sims 1 (Bring Your Own Game)
+Exec=Dayframe %F
+Icon=dayframe
+Terminal=false
+Categories=Game;Simulation;
+Keywords=Dayframe;The Sims;Life Simulation;FreeSO;Simitone;
+StartupWMClass=Dayframe
+StartupNotify=true

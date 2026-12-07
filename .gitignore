@@ -43,6 +43,7 @@ Downloads*/
 *.fam
 *.pub
 *.bmp
+!assets/icons/windows/Icon.bmp
 *.cmx
 *.skn
 *.cfp
