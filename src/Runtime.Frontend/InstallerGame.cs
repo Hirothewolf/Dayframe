@@ -113,7 +113,7 @@ internal sealed class InstallerGame : FSO.Common.Rendering.Framework.Game
         GameFacade.GraphicsDeviceManager = Graphics;
         GameFacade.Cursor = new CursorManager(GraphicsDevice);
         GameFacade.Init();
-        ClipboardHandler.Default = new Win32ClipboardHandler();
+        ClipboardHandler.Default = new PlatformClipboardHandler();
 
         HITVM.DISABLE_SOUND = true;
         HITVM.Init();
@@ -184,7 +184,7 @@ internal sealed class InstallerGame : FSO.Common.Rendering.Framework.Game
         A12CheckPassed = a12Ok;
         // D6: grant foreground activation rights while the installer window still owns foreground.
         if (launchGame && !opts.AutomatedA12Check)
-            Win32Helpers.GrantForegroundPermission();
+            PlatformHelpers.GrantForegroundPermission();
         Exit();
     }
 
@@ -285,6 +285,7 @@ internal sealed class InstallerRootElement : UIContainer
     private int detectedIndex;
     private CancellationTokenSource? detectCts;
     private bool browseOpen;
+    private Task<NativeDialogResult>? nativeDialogTask;
     private string browseCurrentDir = "";
     private List<(string Name, string FullPath, bool IsDirectory)> browseEntries = [];
     private int browseScroll;
@@ -479,7 +480,7 @@ internal sealed class InstallerRootElement : UIContainer
     {
         var clip = ClipboardHandler.Default?.Get() ?? "";
         if (string.IsNullOrWhiteSpace(clip))
-            clip = Win32Helpers.GetClipboardText();
+            clip = PlatformHelpers.GetClipboardText();
         if (!string.IsNullOrWhiteSpace(clip))
             InsertPathText(clip, isPaste: true);
     }
@@ -749,6 +750,35 @@ internal sealed class InstallerRootElement : UIContainer
 
     private void PollAsyncTasks()
     {
+        if (nativeDialogTask != null && nativeDialogTask.IsCompleted)
+        {
+            var finished = nativeDialogTask;
+            nativeDialogTask = null;
+            NativeDialogResult res;
+            try
+            {
+                res = finished.IsCompletedSuccessfully ? finished.Result : new NativeDialogResult(NativeDialogStatus.Unavailable);
+            }
+            catch
+            {
+                res = new NativeDialogResult(NativeDialogStatus.Unavailable);
+            }
+
+            if (res.Status == NativeDialogStatus.Selected && !string.IsNullOrWhiteSpace(res.Path))
+            {
+                sourcePathInput = res.Path;
+                sourceKind = InstallerBackend.DetectSourceKindForPath(res.Path, sourceKind);
+                pathAllSelected = false;
+                pathFieldFocused = false;
+                inlineWarning = null;
+                inlineWarningIsError = false;
+            }
+            else if (res.Status == NativeDialogStatus.Unavailable)
+            {
+                OpenBrowseModal();
+            }
+        }
+
         if (stage == InstallerStage.S3Analyzing && analyzeTask != null && analyzeTask.IsCompleted)
         {
             var finished = analyzeTask;
@@ -1037,17 +1067,48 @@ internal sealed class InstallerRootElement : UIContainer
         try { importCts?.Cancel(); } catch { }
     }
 
-    private void OpenBrowseModal()
+    private void BeginBrowse()
     {
-        string startDir = "";
+        if (nativeDialogTask != null && !nativeDialogTask.IsCompleted)
+            return;
+
+        string startDir = ResolveBrowseStartDirectory();
+        if (opts.AutomatedA12Check || Environment.GetEnvironmentVariable("DAYFRAME_FORCE_INTERNAL_BROWSE") == "1")
+        {
+            OpenBrowseModal(startDir);
+            return;
+        }
+
+        pathFieldFocused = false;
+        bool wantZip = sourceKind == InstallerSourceKind.MediaZip;
+        string title = ContentStrings.Tr(wantZip ? "@inst.s2.kind.zip.title" : "@inst.s2.browse_title");
+        nativeDialogTask = Task.Run(() => wantZip
+            ? NativeFileDialog.PickZipFile(title, startDir)
+            : NativeFileDialog.PickFolder(title, startDir));
+    }
+
+    private string ResolveBrowseStartDirectory()
+    {
         var cur = sourcePathInput.Trim().Trim('"');
-        if (Directory.Exists(cur)) startDir = Path.GetFullPath(cur);
-        else if (File.Exists(cur)) startDir = Path.GetDirectoryName(Path.GetFullPath(cur)) ?? "";
-        else if (detectedSources.Count > 0)
+        if (Directory.Exists(cur)) return Path.GetFullPath(cur);
+        if (File.Exists(cur)) return Path.GetDirectoryName(Path.GetFullPath(cur)) ?? "";
+        if (detectedSources.Count > 0)
         {
             var dp = detectedSources[0].Path;
-            startDir = Directory.Exists(dp) ? dp : (Path.GetDirectoryName(dp) ?? "");
+            return Directory.Exists(dp) ? dp : (Path.GetDirectoryName(dp) ?? "");
         }
+        if (!OperatingSystem.IsWindows())
+        {
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (!string.IsNullOrWhiteSpace(home) && Directory.Exists(home))
+                return home;
+        }
+        return "";
+    }
+
+    private void OpenBrowseModal(string? explicitStartDir = null)
+    {
+        string startDir = explicitStartDir ?? ResolveBrowseStartDirectory();
         LoadBrowseDirectory(startDir);
         browseOpen = true;
         pathFieldFocused = false;
@@ -1063,10 +1124,19 @@ internal sealed class InstallerRootElement : UIContainer
         {
             if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
             {
-                browseCurrentDir = "";
-                foreach (var drive in DriveInfo.GetDrives().Where(d => d.IsReady))
-                    browseEntries.Add((drive.Name, drive.RootDirectory.FullName, true));
-                return;
+                if (!OperatingSystem.IsWindows())
+                {
+                    var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                    dir = !string.IsNullOrWhiteSpace(home) && Directory.Exists(home) ? home : "/";
+                    browseCurrentDir = dir;
+                }
+                else
+                {
+                    browseCurrentDir = "";
+                    foreach (var drive in DriveInfo.GetDrives().Where(d => d.IsReady))
+                        browseEntries.Add((drive.Name, drive.RootDirectory.FullName, true));
+                    return;
+                }
             }
 
             foreach (var sub in Directory.EnumerateDirectories(dir).Order(StringComparer.OrdinalIgnoreCase))
@@ -1252,7 +1322,7 @@ internal sealed class InstallerRootElement : UIContainer
 
         if (browseBtn.Contains(p))
         {
-            OpenBrowseModal();
+            BeginBrowse();
             return;
         }
 

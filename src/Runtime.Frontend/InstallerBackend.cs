@@ -198,8 +198,22 @@ internal static class InstallerBackend
         }
 
         // Check standard installation paths (read-only).
-        TryAddInstalledFolder(@"C:\Program Files (x86)\MAXIS\The Sims");
-        TryAddInstalledFolder(@"C:\Program Files\MAXIS\The Sims");
+        if (OperatingSystem.IsWindows())
+        {
+            TryAddInstalledFolder(@"C:\Program Files (x86)\MAXIS\The Sims");
+            TryAddInstalledFolder(@"C:\Program Files\MAXIS\The Sims");
+        }
+        else if (OperatingSystem.IsLinux())
+        {
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (!string.IsNullOrWhiteSpace(home))
+            {
+                TryAddInstalledFolder(Path.Combine(home, ".wine", "drive_c", "Program Files (x86)", "MAXIS", "The Sims"));
+                TryAddInstalledFolder(Path.Combine(home, ".wine", "drive_c", "Program Files", "MAXIS", "The Sims"));
+                TryAddInstalledFolder(Path.Combine(home, "Games", "The Sims"));
+                TryAddInstalledFolder(Path.Combine(home, "The Sims"));
+            }
+        }
 
         // Prefer original media folder first, then .zip, then existing installation (D2).
         results.Sort((a, b) => ((int)a.Kind).CompareTo((int)b.Kind));
@@ -228,10 +242,14 @@ internal static class InstallerBackend
         try
         {
             var full = Path.GetFullPath(workspaceRoot);
-            var root = Path.GetPathRoot(full);
-            if (!string.IsNullOrEmpty(root))
+            // Walk up to the nearest existing directory so Linux mount points (e.g. separate /home) report accurately.
+            var probe = full;
+            while (!string.IsNullOrEmpty(probe) && !Directory.Exists(probe))
+                probe = Path.GetDirectoryName(probe);
+            var target = !string.IsNullOrEmpty(probe) ? probe : (Path.GetPathRoot(full) ?? full);
+            if (!string.IsNullOrEmpty(target))
             {
-                var drive = new DriveInfo(root);
+                var drive = new DriveInfo(target);
                 if (drive.IsReady) return drive.AvailableFreeSpace;
             }
         }

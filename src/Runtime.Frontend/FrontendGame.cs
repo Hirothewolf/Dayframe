@@ -228,14 +228,14 @@ internal sealed class FrontendGame(bool smoke, string output, FrontendReport rep
             focusRetryFrames++;
             if (Window.Handle != IntPtr.Zero)
             {
-                Win32Helpers.FocusWindow(Window.Handle);
+                PlatformHelpers.FocusWindow(Window.Handle);
                 if (IsActive || focusRetryFrames >= 20)
                     focusOnStartPending = false;
             }
         }
         if (!cursorCheckDone && Environment.GetEnvironmentVariable("DAYFRAME_CURSOR_CHECK") == "1") RunCursorCheck();
         hangWatchdog?.Mark((GameFacade.Screens?.CurrentUIScreen as TS1GameScreen)?.vm);
-        Window.Title = "Laboratório TS1 - sessão isolada";
+        Window.Title = "Dayframe";
         if (GameFacade.Screens?.CurrentUIScreen is LoadingScreen loading)
         {
             // D12: the loading lines come from the language tables (LoadingScreen.LoadText), not from fixed Portuguese text.

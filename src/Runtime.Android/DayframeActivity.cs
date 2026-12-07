@@ -1,8 +1,10 @@
 using Android.App;
+using Android.Content;
 using Android.Content.PM;
 using Android.OS;
 using Android.Views;
 using Microsoft.Xna.Framework;
+using RuntimeLab.Storage;
 using RuntimeLab.UI;
 
 namespace RuntimeLab.AndroidHost;
@@ -21,9 +23,19 @@ namespace RuntimeLab.AndroidHost;
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden | ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.UiMode | ConfigChanges.Density)]
 public sealed class DayframeActivity : AndroidGameActivity
 {
+    private const int RequestCodePickFolder = 4101;
+    private const int RequestCodePickZip = 4102;
+
     private IDayframeAndroidHostGame? game;
     private View? gameView;
+    private AndroidSetupOverlay? setupOverlay;
     private readonly AndroidRunReport report = new();
+
+    private string externalWorkspace = "";
+    private string diagnosticsDir = "";
+    private bool smokeMode;
+    private bool hwDepthMode;
+    private bool gameLaunched;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -40,20 +52,132 @@ public sealed class DayframeActivity : AndroidGameActivity
         report.AndroidRelease = Build.VERSION.Release ?? "";
         report.SdkInt = (int)Build.VERSION.SdkInt;
 
-        var smoke = Intent?.GetBooleanExtra("smoke", false) ?? false;
-        var hwDepth = Intent?.GetBooleanExtra("hw_depth", false) ?? false;
+        smokeMode = Intent?.GetBooleanExtra("smoke", false) ?? false;
+        hwDepthMode = Intent?.GetBooleanExtra("hw_depth", false) ?? false;
 
         var externalDiag = GetExternalFilesDir("diagnostics")?.AbsolutePath;
-        var diagnosticsDir = !string.IsNullOrWhiteSpace(externalDiag)
+        diagnosticsDir = !string.IsNullOrWhiteSpace(externalDiag)
             ? externalDiag
             : Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.Personal), "diagnostics");
 
-        var externalWorkspace = GetExternalFilesDir("workspace")?.AbsolutePath
+        externalWorkspace = GetExternalFilesDir("workspace")?.AbsolutePath
             ?? Path.Combine(Path.GetDirectoryName(diagnosticsDir) ?? diagnosticsDir, "workspace");
 
+        // 1. Clean up any interrupted staging directory from a previous run (never touches base/ or user/).
+        AndroidSafImporter.CleanupStaleStaging(externalWorkspace);
+
+        // 2. Unpack Dayframe's bundled open/own assets from APK AndroidAssets (idempotent; skips in <5 ms when up to date).
+        try
+        {
+            AndroidAssetExtractor.EnsureExtracted(this, externalWorkspace);
+        }
+        catch (Exception ex)
+        {
+            Android.Util.Log.Error("DayframeAssets", $"Bundled asset extraction failed: {ex}");
+        }
+
+        // 3. Check whether valid TS1 data is already present; if not (clean 1st boot), guide the user via SAF.
+        var baseDataDir = Path.Combine(externalWorkspace, "base", "data");
+        var userDataDir = Path.Combine(externalWorkspace, "user", "data");
+        var preflight = Ts1ContentPreflight.Check(baseDataDir, userDataDir, externalWorkspace, caseSensitive: true);
+
+        if (preflight.Ok || smokeMode)
+        {
+            LaunchGame();
+        }
+        else
+        {
+            ShowFirstBootSetup();
+        }
+    }
+
+    private void ShowFirstBootSetup()
+    {
+        var (_, _, safeArea) = ReadDisplayMetricsAndInsets();
+        setupOverlay = new AndroidSetupOverlay(
+            this,
+            externalWorkspace,
+            safeArea,
+            onPickFolder: LaunchSafFolderPicker,
+            onPickZip: LaunchSafZipPicker,
+            onImportCompleted: OnSetupCompleted);
+        SetContentView(setupOverlay);
+    }
+
+    private void LaunchSafFolderPicker()
+    {
+        try
+        {
+            using var intent = new Intent(Intent.ActionOpenDocumentTree);
+            intent.AddFlags(ActivityFlags.GrantReadUriPermission);
+            intent.PutExtra("android.content.extra.SHOW_ADVANCED", true);
+#pragma warning disable CA1422
+            StartActivityForResult(intent, RequestCodePickFolder);
+#pragma warning restore CA1422
+        }
+        catch (Exception ex)
+        {
+            Android.Util.Log.Error("DayframeSetup", $"Failed to launch SAF folder picker: {ex}");
+        }
+    }
+
+    private void LaunchSafZipPicker()
+    {
+        try
+        {
+            using var intent = new Intent(Intent.ActionOpenDocument);
+            intent.AddCategory(Intent.CategoryOpenable);
+            intent.SetType("*/*");
+            intent.PutExtra(Intent.ExtraMimeTypes, new[]
+            {
+                "application/zip",
+                "application/x-zip-compressed",
+                "application/octet-stream"
+            });
+            intent.AddFlags(ActivityFlags.GrantReadUriPermission);
+#pragma warning disable CA1422
+            StartActivityForResult(intent, RequestCodePickZip);
+#pragma warning restore CA1422
+        }
+        catch (Exception ex)
+        {
+            Android.Util.Log.Error("DayframeSetup", $"Failed to launch SAF zip picker: {ex}");
+        }
+    }
+
+#pragma warning disable CA1422
+    protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
+    {
+        base.OnActivityResult(requestCode, resultCode, data);
+        if (resultCode != Result.Ok || data?.Data == null || setupOverlay == null)
+            return;
+
+        if (requestCode == RequestCodePickFolder)
+            setupOverlay.HandleFolderSelected(data.Data);
+        else if (requestCode == RequestCodePickZip)
+            setupOverlay.HandleZipSelected(data.Data);
+    }
+#pragma warning restore CA1422
+
+    private void OnSetupCompleted()
+    {
+        if (gameLaunched) return;
+        gameLaunched = true;
+        setupOverlay?.Dispose();
+        setupOverlay = null;
+        // Recreate the Activity so MonoGame's AndroidGameActivity runs its canonical
+        // OnCreate -> OnStart -> OnResume lifecycle (guaranteed active GLES surface & audio).
+        Recreate();
+    }
+
+    private void LaunchGame()
+    {
+        if (gameLaunched) return;
+        gameLaunched = true;
+
         var (screenWidthPx, screenHeightPx, safeArea) = ReadDisplayMetricsAndInsets();
-        DayframeMobileGame.PrepareEnvironment(externalWorkspace, diagnosticsDir, screenWidthPx, screenHeightPx, smoke, report, hwDepth);
-        game = new DayframeMobileGame(smoke, externalWorkspace, diagnosticsDir, report, safeArea, this);
+        DayframeMobileGame.PrepareEnvironment(externalWorkspace, diagnosticsDir, screenWidthPx, screenHeightPx, smokeMode, report, hwDepthMode);
+        game = new DayframeMobileGame(smokeMode, externalWorkspace, diagnosticsDir, report, safeArea, this);
         gameView = game.Services.GetService(typeof(View)) as View;
         if (gameView != null)
         {
@@ -66,11 +190,15 @@ public sealed class DayframeActivity : AndroidGameActivity
     {
         base.OnResume();
         ApplyImmersiveMode();
+        var (screenWidthPx, screenHeightPx, safeArea) = ReadDisplayMetricsAndInsets();
         if (game != null)
         {
-            var (screenWidthPx, screenHeightPx, safeArea) = ReadDisplayMetricsAndInsets();
             game.UpdateDisplayMetrics(screenWidthPx, screenHeightPx, safeArea);
             game.OnHostResumed();
+        }
+        else
+        {
+            setupOverlay?.UpdateSafeArea(safeArea);
         }
     }
 
@@ -86,16 +214,19 @@ public sealed class DayframeActivity : AndroidGameActivity
         if (hasFocus)
         {
             ApplyImmersiveMode();
+            var (screenWidthPx, screenHeightPx, safeArea) = ReadDisplayMetricsAndInsets();
             if (game != null)
-            {
-                var (screenWidthPx, screenHeightPx, safeArea) = ReadDisplayMetricsAndInsets();
                 game.UpdateDisplayMetrics(screenWidthPx, screenHeightPx, safeArea);
-            }
+            else
+                setupOverlay?.UpdateSafeArea(safeArea);
         }
     }
 
     protected override void OnDestroy()
     {
+        setupOverlay?.CancelActiveWork();
+        setupOverlay?.Dispose();
+        setupOverlay = null;
         game?.Dispose();
         game = null;
         base.OnDestroy();

@@ -10,8 +10,34 @@ using RuntimeLab.Frontend;
 using RuntimeLab.Storage;
 using Simitone.Client.UI.Panels;
 
+// Stage 3 (Plug-and-Play Desktop): zero-argument launch (double-click) or standalone --installer
+// automatically resolves Content/ adjacent to the binary and the per-user Dayframe workspace
+// (%LocalAppData%/Dayframe on Windows, $XDG_DATA_HOME/dayframe or ~/.local/share/dayframe on Linux).
+if (args.Length == 0 || (args.Length == 1 && args[0] == "--installer"))
+{
+    var defaultWorkspace = PlatformPaths.ResolveDefaultWorkspace();
+    var defaultAssets = PlatformPaths.ResolveAssetDirectory();
+    var defaultOutput = PlatformPaths.ResolveDefaultOutputDirectory(defaultWorkspace);
+    Directory.CreateDirectory(defaultWorkspace);
+
+    bool forceInstaller = args.Length == 1 && args[0] == "--installer";
+    if (!forceInstaller
+        && new DataWorkspace(defaultWorkspace).TryReadFrontendSessionPointer(out var existingSession)
+        && existingSession != null
+        && Ts1ContentPreflight.Check(existingSession.BasePath, existingSession.UserPath, defaultAssets).Ok)
+    {
+        args = [defaultWorkspace, existingSession.Id, defaultAssets, defaultOutput];
+    }
+    else
+    {
+        args = ["--installer", defaultWorkspace, defaultAssets, defaultOutput];
+    }
+}
+
 // DF-INST-02: Desktop installer mode (pre-Content.Init, zero EA files required until import completes).
 // Accepted forms:
+//   RuntimeLab.Frontend (0 args -> auto-resolves workspace & Content/, launches game or installer)
+//   RuntimeLab.Frontend --installer (1 arg -> opens installer on default user workspace)
 //   RuntimeLab.Frontend --installer WORKSPACE ASSET_DIRECTORY OUTPUT_DIRECTORY
 //   RuntimeLab.Frontend WORKSPACE --installer ASSET_DIRECTORY OUTPUT_DIRECTORY
 //   RuntimeLab.Frontend WORKSPACE "" ASSET_DIRECTORY OUTPUT_DIRECTORY (when frontend-session.json is absent)
@@ -47,6 +73,7 @@ if (explicitInstaller)
     FSOEnvironment.ContentDir = "Content/";
     FSOEnvironment.GFXContentDir = Path.Combine(instAssets, "Content", "OGL").Replace('\\', '/') + "/";
     FSOEnvironment.DirectX = false;
+    FSOEnvironment.Linux = OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
     FSOEnvironment.Enable3D = false;
     FSOEnvironment.SoftwareDepth = false;
     FSOEnvironment.UseMRT = true;
@@ -56,7 +83,7 @@ if (explicitInstaller)
     FSOEnvironment.GameThread = Thread.CurrentThread;
     GameFacade.DirectX = false;
     World.DirectX = false;
-    FSO.Common.Rendering.Framework.IO.ClipboardHandler.Default = new Win32ClipboardHandler();
+    FSO.Common.Rendering.Framework.IO.ClipboardHandler.Default = new PlatformClipboardHandler();
     FSO.Common.Rendering.Framework.GameScreen.IgnoreDeviceInput = a12Check;
 
     bool launchGame;
@@ -113,7 +140,7 @@ if (explicitInstaller)
         }
         using var child = Process.Start(psi) ?? throw new InvalidOperationException("Failed to launch game after installer.");
         if (!a12Check)
-            Win32Helpers.GrantForegroundPermission(child.Id);
+            PlatformHelpers.GrantForegroundPermission(child.Id);
         child.WaitForExit();
         if (a12Check)
         {
@@ -130,8 +157,8 @@ if (explicitInstaller)
 
 if (args.Length < 4 || args.Length > 5)
 {
-    Console.Error.WriteLine("Usage: RuntimeLab.Frontend WORKSPACE SESSION_ID ASSET_DIRECTORY OUTPUT_DIRECTORY [--smoke|--interaction|--nap|--food|--social|--transition|--buy-build|--visitors|--visitors-observe|--native-social|--navigation|--persistence|--character-creation|--npc-expansion|--fame|--vm-diagnostics|--switch-neighbourhood|--pets|--residents|--travel]");
-    Console.Error.WriteLine("   or: RuntimeLab.Frontend --installer WORKSPACE ASSET_DIRECTORY OUTPUT_DIRECTORY");
+    Console.Error.WriteLine("Usage: RuntimeLab.Frontend [WORKSPACE SESSION_ID ASSET_DIRECTORY OUTPUT_DIRECTORY [--smoke|--interaction|--nap|--food|--social|--transition|--buy-build|--navigation|--persistence|--character-creation|--npc-expansion|--fame|--vm-diagnostics|--switch-neighbourhood|--pets|--residents|--travel]]");
+    Console.Error.WriteLine("   or: RuntimeLab.Frontend --installer [WORKSPACE ASSET_DIRECTORY OUTPUT_DIRECTORY]");
     return 2;
 }
 if (args.Length == 5 && args[4] is not ("--smoke" or "--interaction" or "--nap" or "--food" or "--social" or "--transition" or "--buy-build" or "--navigation" or "--persistence" or "--character-creation" or "--npc-expansion" or "--fame" or "--vm-diagnostics" or "--switch-neighbourhood" or "--pets" or "--residents" or "--travel")) return 2;
@@ -237,11 +264,12 @@ try
     FSOEnvironment.UseMRT = true;
     FSOEnvironment.NoSound = noSound;
     FSOEnvironment.DirectX = false;
+    FSOEnvironment.Linux = OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
     FSOEnvironment.GameThread = Thread.CurrentThread;
     FSOEnvironment.RefreshRate = 30;
     GameFacade.DirectX = false;
     World.DirectX = false;
-    FSO.Common.Rendering.Framework.IO.ClipboardHandler.Default = new Win32ClipboardHandler();
+    FSO.Common.Rendering.Framework.IO.ClipboardHandler.Default = new PlatformClipboardHandler();
     VMTranslator.INSTANCE = new VMTranslator();
     FSO.SimAntics.Utils.VMTS1ActivatorNew.SavedThreadsLoaded += vm =>
     {

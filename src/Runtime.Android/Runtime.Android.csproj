@@ -45,6 +45,12 @@
     <PackageReference Include="MonoGame.Framework.Android" Version="3.8.4" />
     <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.4" ExcludeAssets="all" PrivateAssets="all" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Self-contained Dayframe own/free assets (shaders, MSDF fonts, i18n, UI graphics, pool floor, cas.fsov; zero EA files). -->
+    <AndroidAsset Include="..\..\content\**\*">
+      <Link>Content\%(RecursiveDir)%(Filename)%(Extension)</Link>
+    </AndroidAsset>
+  </ItemGroup>
   <ItemGroup Condition="'$(Configuration)' == 'Debug'">
     <Compile Include="..\Runtime.DebugBridge\**\*.cs" LinkBase="DebugBridge" />
   </ItemGroup>

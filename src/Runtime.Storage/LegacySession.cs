@@ -78,6 +78,30 @@ public sealed partial class DataWorkspace
         }
     }
 
+    public bool TryReadFrontendSessionPointer(out LegacySession? session)
+    {
+        session = null;
+        try
+        {
+            var target = LocalPaths.Resolve(root, "frontend-session.json");
+            if (!File.Exists(target))
+                return false;
+            using var stream = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (stream.Length <= 0 || stream.Length > 65536)
+                return false;
+            var pointer = JsonSerializer.Deserialize<LegacySession>(stream);
+            if (pointer == null || string.IsNullOrWhiteSpace(pointer.Id))
+                return false;
+            session = OpenLegacySession(pointer.Id);
+            return true;
+        }
+        catch
+        {
+            session = null;
+            return false;
+        }
+    }
+
     internal static void SafeDeleteStageDirectory(string stage)
     {
         try
@@ -90,6 +114,14 @@ public sealed partial class DataWorkspace
             // Best-effort cleanup of incomplete staging on failure/cancellation.
         }
     }
+
+    /// <summary>
+    /// Public wrapper so platform hosts (such as the Android SAF importer) reuse the exact
+    /// Spec §5 neighborhood hydration rules (UserData3..7 and expansion house/table templates)
+    /// without mutating already-hydrated or played saves.
+    /// </summary>
+    public static void HydrateNeighborhoods(string baseDataDir, string userDataDir, CancellationToken cancellation = default) =>
+        HydrateSessionNeighborhoods(baseDataDir, userDataDir, cancellation);
 
     /// <summary>
     /// Spec §5 / §13 item 1: creates UserData3..7 from TemplateUserData when absent (never UserData8)
