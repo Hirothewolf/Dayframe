@@ -1,0 +1,10 @@
+<Project>
+  <!-- Preserva qualquer Directory.Build.props da raiz do repositorio, se existir -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))"
+          Condition="'' != $([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <PropertyGroup>
+    <!-- Silencia apenas ruido legado do FreeSO/Simitone (mantem CA2022, CA2200 e CS0642 visiveis) -->
+    <NoWarn>$(NoWarn);NU1701;SYSLIB0014;CS0067;CS0105;CS0108;CS0114;CS0162;CS0168;CS0169;CS0184;CS0219;CS0414;CS0472;CS0618;CS0649;CS0659;CS0660;CS0661;CS8073;CS8632;IL2026;IL2070;IL2072;IL2075;IL2077;IL2080;IL2087;IL2091;IL3050</NoWarn>
+  </PropertyGroup>
+</Project>
