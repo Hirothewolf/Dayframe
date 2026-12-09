@@ -95,6 +95,7 @@ internal sealed class ExternalStorageContentManager : ContentManager
     private static RenderTarget2D? cachedStaticDepth;
     private static RenderTarget2D? cachedThumbColor;
     private static RenderTarget2D? cachedThumbDepth;
+    private static GraphicsDevice? deviceResetHooked;
 
     /// <summary>
     /// Reference-cached wrapper around EnsureSharedDepthStencilBuffers so steady-state frames pay zero reflection/LINQ cost
@@ -103,6 +104,15 @@ internal sealed class ExternalStorageContentManager : ContentManager
     public static void EnsureSharedDepthStencilBuffersIfChanged(World? world, GraphicsDevice gd)
     {
         if (RtDepthBufferField == null || RtStencilBufferField == null) return;
+
+        // SPEC-BETA2: hook the device once. The framework framebuffer cache is cleared only on DeviceReset (below),
+        // never on a parameter change: clearing it per change thrashes FBO creation on Android CAS.
+        if (!ReferenceEquals(deviceResetHooked, gd))
+        {
+            if (deviceResetHooked != null) deviceResetHooked.DeviceReset -= OnSharedDepthDeviceReset;
+            gd.DeviceReset += OnSharedDepthDeviceReset;
+            deviceResetHooked = gd;
+        }
 
         var ppxColor = PpxBackbufferField?.GetValue(null) as RenderTarget2D;
         var ppxDepth = PpxBackbufferDepthField?.GetValue(null) as RenderTarget2D;
@@ -153,6 +163,23 @@ internal sealed class ExternalStorageContentManager : ContentManager
     }
 
     /// <summary>
+    /// SPEC-BETA2: DeviceReset is the only place the framework framebuffer cache is cleared. Every GL name dies with
+    /// the device, so the cached references are dropped and the next frame re-shares from scratch.
+    /// </summary>
+    private static void OnSharedDepthDeviceReset(object sender, EventArgs e)
+    {
+        cachedWorld = null;
+        cachedPpxColor = null;
+        cachedPpxDepth = null;
+        cachedStaticColor = null;
+        cachedStaticDepth = null;
+        cachedThumbColor = null;
+        cachedThumbDepth = null;
+        if (sender is GraphicsDevice gd && GdFramebuffersField?.GetValue(gd) is IDictionary fbos)
+            fbos.Clear();
+    }
+
+    /// <summary>
     /// Implements FreeSO's InheritDepthStencil semantics on stock MonoGame.Framework.Android
     /// so SoftwareDepth stencil passes share the stencil renderbuffer between color and depth targets.
     /// </summary>
@@ -160,23 +187,21 @@ internal sealed class ExternalStorageContentManager : ContentManager
     {
         if (RtDepthBufferField == null || RtStencilBufferField == null) return;
 
-        var changed = false;
         var ppxColor = PpxBackbufferField?.GetValue(null) as RenderTarget2D;
         var ppxDepth = PpxBackbufferDepthField?.GetValue(null) as RenderTarget2D;
-        changed |= SharePair(ppxColor, ppxDepth);
+        SharePair(ppxColor, ppxDepth);
 
         if (world?.State?._2D != null && BatchBuffersField?.GetValue(world.State._2D) is List<RenderTarget2D> buffers)
         {
             if (buffers.Count > 1)
-                changed |= SharePair(buffers[0], buffers[1]);
+                SharePair(buffers[0], buffers[1]);
             if (buffers.Count > 4)
-                changed |= SharePair(buffers[3], buffers[4]);
+                SharePair(buffers[3], buffers[4]);
         }
 
-        if (changed && GdFramebuffersField?.GetValue(gd) is IDictionary fbos)
-        {
-            fbos.Clear();
-        }
+        // SPEC-BETA2: the framebuffer cache is deliberately NOT cleared here. Re-sharing writes GL names in place;
+        // the cache is invalidated only on DeviceReset (OnSharedDepthDeviceReset), so a parameter change no longer
+        // thrashes FBO creation.
     }
 
     private static bool SharePair(RenderTarget2D? color, RenderTarget2D? depth)

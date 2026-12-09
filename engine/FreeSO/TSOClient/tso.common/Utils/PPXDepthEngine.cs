@@ -30,7 +30,11 @@ namespace FSO.Common.Utils
             int tw = Math.Max(1, (int)Math.Round(SSAA * GD.Viewport.Width * rScale));
             int th = Math.Max(1, (int)Math.Round(SSAA * GD.Viewport.Height * rScale));
             if (!FSOEnvironment.Enable3D && (FSOEnvironment.SoftwareDepth || FSOEnvironment.UseMRT))
-                BackbufferDepth = CreateRenderTarget(GD, 1, MSAA, SurfaceFormat.Color, tw, th, DepthFormat.None);
+                // SPEC-BETA2: in the SoftwareDepth path this target is only a depth/stencil carrier — the Android
+                // shared-depth sharer aliases the backbuffer's GL names into it — so it is created with
+                // DiscardContents. The MRT path keeps the real depth attachment and its preserve semantics.
+                BackbufferDepth = CreateRenderTarget(GD, 1, MSAA, SurfaceFormat.Color, tw, th, DepthFormat.None,
+                    FSOEnvironment.UseMRT ? RenderTargetUsage.PreserveContents : RenderTargetUsage.DiscardContents);
             var bbUsage = (UseDiscardBackbuffer && !FSOEnvironment.SoftwareDepth && !FSOEnvironment.UseMRT)
                 ? RenderTargetUsage.DiscardContents
                 : RenderTargetUsage.PreserveContents;

@@ -119,6 +119,7 @@ internal sealed class BuySellScenario(string output)
                         $"Objects.Count={group.Objects.Count}, " +
                         $"BaseObjectPosition={group.BaseObject?.Position}");
                 }
+                if (group.BaseObject == null) { Fail("Placement reported Success but the object group has no BaseObject."); return; }
                 if (group.BaseObject.Position == LotTilePos.OUT_OF_WORLD) { Fail("Placement failed: object remains OUT_OF_WORLD despite Success."); return; }
                 placedObject = group.BaseObject;
                 Report.PlacedObjectId = placedObject!.ObjectID;

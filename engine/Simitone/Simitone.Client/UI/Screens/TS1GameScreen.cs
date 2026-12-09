@@ -34,6 +34,7 @@ using Simitone.Client.UI.Panels.WorldUI;
 using Simitone.Client.Utils;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -231,9 +232,12 @@ namespace Simitone.Client.UI.Screens
             set
             {
                 _Rotation = value;
-                World.State.CenterTile = World.EstTileAtPosWithScroll(new Vector2(ScreenWidth / 2, ScreenHeight / 2));
+                // SPEC-BETA2: the rotation setter can run before a world exists (Android CAS teardown order); every
+                // World access stays inside the null guard so the setter is safe to call at any time.
+                Debug.Assert(World != null, "TS1GameScreen.Rotation requires an active World.");
                 if (World != null)
                 {
+                    World.State.CenterTile = World.EstTileAtPosWithScroll(new Vector2(ScreenWidth / 2, ScreenHeight / 2));
                     switch (_Rotation)
                     {
                         case 0:
@@ -245,8 +249,8 @@ namespace Simitone.Client.UI.Screens
                         case 3:
                             World.State.Rotation = WorldRotation.BottomLeft; break;
                     }
+                    World.RestoreTerrainToCenterTile();
                 }
-                World.RestoreTerrainToCenterTile();
             }
         }
 
@@ -562,6 +566,26 @@ namespace Simitone.Client.UI.Screens
         }
 
         private int SwitchLot = -1;
+
+        /// <summary>
+        /// SPEC-BETA2: Android Back button during gameplay. There is no dedicated pause-menu widget, so Back uses the
+        /// existing speed control: it pauses (0x) from any running speed and restores the remembered speed from pause.
+        /// A blocked VM (speed -1, e.g. mid-transition) is left untouched.
+        /// </summary>
+        private int BackPauseResumeSpeed = 1;
+        public void TogglePauseForBackButton()
+        {
+            if (vm == null) return;
+            if (vm.SpeedMultiplier == 0)
+            {
+                ChangeSpeedTo(BackPauseResumeSpeed > 0 ? BackPauseResumeSpeed : 1);
+            }
+            else if (vm.SpeedMultiplier > 0)
+            {
+                BackPauseResumeSpeed = vm.SpeedMultiplier;
+                ChangeSpeedTo(0);
+            }
+        }
 
         public void ChangeSpeedTo(int speed)
         {

@@ -125,6 +125,29 @@ namespace FSO.LotView
             Blueprint?.Changes?.SetFlag(BlueprintGlobalChanges.ZOOM);
         }
 
+        /// <summary>
+        /// SPEC-BETA2: atomically applies the lot-view flags for a mode transition — level, roof drawing and the wall
+        /// cutaway mask — and raises the wall-cut refresh flag once. Used by the CAS screens so a mode switch can
+        /// never leave a half-applied state. A null cutaway keeps the current mask.
+        /// </summary>
+        public void EnterMode(sbyte level, bool drawRoofs, bool[] cutaway)
+        {
+            if (State == null) return;
+            State.Level = level;
+            State.DrawRoofs = drawRoofs;
+            if (cutaway != null && Blueprint != null) Blueprint.Cutaway = cutaway;
+            State.Changes?.SetFlag(BlueprintGlobalChanges.WALL_CUT_CHANGED);
+        }
+
+        /// <summary>
+        /// SPEC-BETA2: leaves a raised view mode: level 1 with roofs hidden. The room cutaway is supplied by the
+        /// caller because it is derived from the lot's architecture and room info.
+        /// </summary>
+        public void ExitMode(bool[] roomCutaway)
+        {
+            EnterMode(1, false, roomCutaway);
+        }
+
         public virtual void InitDefaultGraphicsMode()
         {
             if (Platform == null)

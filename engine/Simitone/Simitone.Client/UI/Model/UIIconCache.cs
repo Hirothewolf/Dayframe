@@ -532,12 +532,12 @@ namespace Simitone.Client.UI.Model
         /// </summary>
         private static Texture2D CreateRoundedCard(Texture2D src, bool allowStrip)
         {
+            if (src == null || src.IsDisposed || src.Width < 2 || src.Height < 2) return null;
+            int w = src.Width, h = src.Height;
+            var px = ReadPixelsForCardMask(src);
+            if (px == null) return null;
             try
             {
-                if (src == null || src.IsDisposed || src.Width < 2 || src.Height < 2) return null;
-                int w = src.Width, h = src.Height;
-                var px = new Color[w * h];
-                src.GetData(px);
                 int cells = (allowStrip && IsStrip(w, h)) ? 2 : 1;
                 int cw = w / cells;
                 for (int c = 0; c < cells; c++) MaskCell(px, w, h, c * cw, cw);
@@ -548,6 +548,71 @@ namespace Simitone.Client.UI.Model
             catch
             {
                 return null;
+            }
+        }
+
+        /// <summary>
+        /// SPEC-BETA2: pixel read-back for the rounded-card mask. On hardware-depth devices the source is first copied by
+        /// the GPU into a SurfaceFormat.Color render target, so the mask reads a format GetData is guaranteed to support
+        /// (a compressed source format cannot always be read back directly). The rounded-rectangle mask itself stays on
+        /// the CPU (MaskCell): the repository ships no shader pipeline to express a fragment-discard mask. On the software
+        /// path the source is read directly. Returns null when no read-back is possible; the failure is reported as a
+        /// warning instead of being swallowed silently.
+        /// </summary>
+        private static Color[] ReadPixelsForCardMask(Texture2D src)
+        {
+            if (!FSOEnvironment.SoftwareDepth)
+            {
+                var fromTarget = ReadViaColorTarget(src);
+                if (fromTarget != null) return fromTarget;
+            }
+            var px = new Color[src.Width * src.Height];
+            try
+            {
+                src.GetData(px);
+                return px;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[WARN] UIIconCache: rounded-card read-back failed ({src.Width}x{src.Height}, {src.Format}): {ex.Message}");
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// SPEC-BETA2: GPU-copies the source into a SurfaceFormat.Color render target and reads the target back; the
+        /// Color format is the one GetData is guaranteed to support on every platform, including Android. Returns null
+        /// when the GPU copy cannot be made, so the caller can fall back to a direct read.
+        /// </summary>
+        private static Color[] ReadViaColorTarget(Texture2D src)
+        {
+            var gd = GameFacade.GraphicsDevice;
+            if (gd == null) return null;
+            var old = gd.GetRenderTargets();
+            RenderTarget2D target = null;
+            SpriteBatch batch = null;
+            try
+            {
+                target = new RenderTarget2D(gd, src.Width, src.Height, false, SurfaceFormat.Color, DepthFormat.None);
+                gd.SetRenderTarget(target);
+                gd.Clear(ColorExtensions.TransparentBlack);
+                batch = new SpriteBatch(gd);
+                batch.Begin(SpriteSortMode.Immediate, BlendState.Opaque);
+                batch.Draw(src, Vector2.Zero, Color.White);
+                batch.End();
+                var px = new Color[target.Width * target.Height];
+                target.GetData(px);
+                return px;
+            }
+            catch
+            {
+                return null;
+            }
+            finally
+            {
+                batch?.Dispose();
+                target?.Dispose();
+                gd.SetRenderTargets(old);
             }
         }
 

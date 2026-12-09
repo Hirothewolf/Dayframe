@@ -732,6 +732,10 @@ namespace FSO.LotView.LMap
 
         private static BlendState CreateShadowBlend(BlendFunction preferred, ColorWriteChannels channels, bool isMin)
         {
+            // SPEC-BETA2 (known, intentional divergence): GLES has no BlendFunction.Min/Max. With
+            // FSOEnvironment.DisableMinMaxBlend (the Android host always sets it) the shadow lightmap blends fall
+            // back to additive approximations below instead of the native min/max functions. This is accepted for
+            // GLES targets and reported as BlendMode=MinMaxEmulated in the Android run report; desktop keeps native.
             if (!FSOEnvironment.DisableMinMaxBlend)
             {
                 return new BlendState()

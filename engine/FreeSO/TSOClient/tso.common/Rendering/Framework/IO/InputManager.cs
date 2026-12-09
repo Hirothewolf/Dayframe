@@ -288,6 +288,38 @@ namespace FSO.Common.Rendering.Framework.IO
                             didChange = true;
                         }
                     }
+                    else if (value == '\b' && allowInput)
+                    {
+                        // SPEC-BETA2: the Android IME delivers backspace through the text channel as '\b'; apply it
+                        // with the same semantics as the Keys.Back key (delete the selection, else the previous
+                        // character), so FrameTextInput carries backspace like the physical key path does.
+                        if (cursorEndIndex != -1)
+                        {
+                            DeleteSelectedText(m_SBuilder, ref cursorIndex, ref cursorEndIndex, ref didChange, result);
+                        }
+                        else
+                        {
+                            var index = cursorIndex == -1 ? m_SBuilder.Length : cursorIndex;
+                            if (index > 0)
+                            {
+                                var numToDelete = 1;
+                                if (index > 1 && m_SBuilder[index - 1] == '\n' && m_SBuilder[index - 2] == '\r')
+                                {
+                                    numToDelete = 2;
+                                }
+
+                                m_SBuilder.Remove(index - numToDelete, numToDelete);
+                                result.NumDeletes += numToDelete;
+
+                                if (cursorIndex != -1)
+                                {
+                                    cursorIndex -= numToDelete;
+                                }
+                            }
+                        }
+                        result.SelectionChanged = true;
+                        didChange = true;
+                    }
                     else
                     {
                         result.UnhandledKeys.Add(key);

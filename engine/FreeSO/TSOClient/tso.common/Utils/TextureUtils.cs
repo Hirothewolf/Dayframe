@@ -103,6 +103,13 @@ namespace FSO.Common.Utils
 
         public static Texture2D Clip(GraphicsDevice gd, Texture2D texture, Rectangle source)
         {
+            // SPEC-BETA2: GPU crop — the requested region is copied by the GPU into a SurfaceFormat.Color render
+            // target sized to the crop and read back from there. A Color target is the format GetData is guaranteed
+            // to support on every platform (the region GetData below is unreliable under OpenGL ES), and no pixels
+            // outside the region are touched. The CPU read-back paths remain as a fallback.
+            var gpu = ClipViaRenderTarget(gd, texture, source);
+            if (gpu != null) return gpu;
+
             var newTexture = new Texture2D(gd, source.Width, source.Height);
             var size = source.Width * source.Height;
             uint[] buffer = GetBuffer(size);
@@ -128,6 +135,53 @@ namespace FSO.Common.Utils
 
             newTexture.SetData(buffer);
             return newTexture;
+        }
+
+        /// <summary>
+        /// SPEC-BETA2: renders the source region into a SurfaceFormat.Color render target with the GPU and returns it
+        /// as a new texture. The crop is positioned by drawing the source offset, so no shader is needed and the
+        /// read-back always comes from a GetData-compatible format. Returns null only when the preconditions for the
+        /// GPU copy are not met, in which case the caller falls back to the CPU read-back paths; when the GPU copy
+        /// itself fails, any partially created texture is disposed and the original exception is rethrown so the
+        /// failure is never swallowed and the stack trace is preserved.
+        /// </summary>
+        private static Texture2D ClipViaRenderTarget(GraphicsDevice gd, Texture2D texture, Rectangle source)
+        {
+            if (gd == null || texture == null || texture.IsDisposed) return null;
+            if (source.Width <= 0 || source.Height <= 0) return null;
+            if (source.X < 0 || source.Y < 0 || source.Right > texture.Width || source.Bottom > texture.Height) return null;
+
+            var old = gd.GetRenderTargets();
+            RenderTarget2D target = null;
+            SpriteBatch batch = null;
+            Texture2D result = null;
+            try
+            {
+                target = new RenderTarget2D(gd, source.Width, source.Height, false, SurfaceFormat.Color, DepthFormat.None);
+                gd.SetRenderTarget(target);
+                gd.Clear(ColorExtensions.TransparentBlack);
+                batch = new SpriteBatch(gd);
+                batch.Begin(SpriteSortMode.Immediate, BlendState.Opaque);
+                batch.Draw(texture, new Vector2(-source.X, -source.Y), Color.White);
+                batch.End();
+
+                var pixels = new Color[source.Width * source.Height];
+                target.GetData(pixels);
+                result = new Texture2D(gd, source.Width, source.Height);
+                result.SetData(pixels);
+                return result;
+            }
+            catch
+            {
+                result?.Dispose();
+                throw;
+            }
+            finally
+            {
+                batch?.Dispose();
+                target?.Dispose();
+                gd.SetRenderTargets(old);
+            }
         }
 
         private static SpriteBatch CopyBatch;

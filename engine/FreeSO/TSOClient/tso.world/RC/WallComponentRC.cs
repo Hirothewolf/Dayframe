@@ -348,6 +348,10 @@ namespace FSO.LotView.RC
 
         private static BlendState CreateMaxChannelBlend(ColorWriteChannels channels)
         {
+            // SPEC-BETA2 (known, intentional divergence): GLES has no BlendFunction.Max. When
+            // FSOEnvironment.DisableMinMaxBlend is set (the Android host always sets it) the max-channel lightmap
+            // pass falls back to additive blending — an accepted emulation for GLES targets, reported as
+            // BlendMode=MinMaxEmulated in the Android run report. Desktop keeps the native Max blend.
             var fn = FSOEnvironment.DisableMinMaxBlend ? BlendFunction.Add : BlendFunction.Max;
             return new BlendState()
             {

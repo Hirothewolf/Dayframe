@@ -186,6 +186,18 @@ public sealed class DayframeActivity : AndroidGameActivity
         game.Run();
     }
 
+    /// <summary>
+    /// SPEC-BETA2: routes the hardware/gesture Back button through the game first (close open dialogs, pause
+    /// gameplay). When the game does not consume it — error screen, or no game running yet — the platform default
+    /// handling exits the activity, which is the existing behaviour.
+    /// </summary>
+    public override void OnBackPressed()
+    {
+        if (game != null && game.HandleAndroidBack())
+            return;
+        base.OnBackPressed();
+    }
+
     protected override void OnResume()
     {
         base.OnResume();

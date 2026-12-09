@@ -18,7 +18,9 @@ namespace FSO.Files.Formats.IFF.Chunks
         public override void Read(IffFile iff, Stream stream)
         {
             data = new byte[stream.Length];
-            stream.Read(data, 0, (int)stream.Length);
+            // CA2022: the chunk stream is always a MemoryStream over the retained chunk bytes positioned at 0, so the
+            // full-length read cannot end early; ReadExactly documents that contract without changing behaviour.
+            stream.ReadExactly(data, 0, data.Length);
         }
 
         public Texture2D GetTexture(GraphicsDevice device)

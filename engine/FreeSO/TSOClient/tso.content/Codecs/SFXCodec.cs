@@ -10,7 +10,15 @@ namespace FSO.Content.Codecs
         public override object GenDecode(Stream stream)
         {
             var dat = new byte[4];
-            stream.Read(dat, 0, 4);
+            // CA2022: the header probe tolerates streams shorter than 4 bytes (corrupt/empty SFX), so the read is
+            // looped and stops at end-of-stream instead of a single potentially-short Read.
+            var headerRead = 0;
+            while (headerRead < dat.Length)
+            {
+                var got = stream.Read(dat, headerRead, dat.Length - headerRead);
+                if (got <= 0) break;
+                headerRead += got;
+            }
             stream.Seek(-4, SeekOrigin.Current);
             string head = new string(new char[] { (char)dat[0], (char)dat[1], (char)dat[2], (char)dat[3] });
             if (head.StartsWith("XA"))

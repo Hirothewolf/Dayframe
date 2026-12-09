@@ -181,10 +181,17 @@ namespace FSO.LotView.Utils
 
                 if (NumBuffers == 2) width = height = 1024; //special case, thumb only. 
                 var depthformat = FSOEnvironment.SoftwareDepth ? DepthFormat.Depth24Stencil8 : DepthFormat.Depth24; //stencil is used for software depth
+                // SPEC-BETA2: in the SoftwareDepth path the depth carriers (static/thumb depth) never own their
+                // contents — the Android shared-depth sharer aliases the color buffer's GL depth/stencil names into
+                // them — so they are created with DiscardContents instead of PreserveContents.
+                var usage = (i == BUFFER_OBJID || i == BUFFER_LOTTHUMB
+                    || (FSOEnvironment.SoftwareDepth && (i == BUFFER_STATIC_DEPTH || i == BUFFER_THUMB_DEPTH)))
+                    ? RenderTargetUsage.DiscardContents
+                    : RenderTargetUsage.PreserveContents;
                 Buffers.Add(
                     PPXDepthEngine.CreateRenderTarget(Device, 1, 0, SurfaceFormats[i], width, height,
                     (AlwaysDS[i] || (!FSOEnvironment.UseMRT && !FSOEnvironment.SoftwareDepth)) ? depthformat : DepthFormat.None,
-                    (i == BUFFER_OBJID || i == BUFFER_LOTTHUMB) ? RenderTargetUsage.DiscardContents : RenderTargetUsage.PreserveContents)
+                    usage)
                 );
             }
         }

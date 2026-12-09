@@ -273,11 +273,22 @@ try
     VMTranslator.INSTANCE = new VMTranslator();
     FSO.SimAntics.Utils.VMTS1ActivatorNew.SavedThreadsLoaded += vm =>
     {
-        // Prototype recovery policy: never pass an unresolved saved routine into the interpreter.
-        // Kept in the host so upstream consumers retain their original load behavior.
+        // SPEC-BETA2 W6 recovery policy: never pass an unresolved saved routine into the interpreter. Kept in the host
+        // so upstream consumers retain their original load behavior. Causes are differentiated: a stack whose invalid
+        // frames all trace to an absent code owner (removed custom content) resets silently; anything else is a save
+        // schema mismatch. Deserialization already adapts frames to the current schema through the version fields of
+        // the thread/frame marshals, so a reset in this branch means that adaptation could not fully resolve the
+        // routine, and it is reported and counted for the W6 regression check.
         var recovery = vm.Entities.Where(entity => SavedThreadRecovery.NeedsReset(entity.Thread?.Stack)).ToArray();
         foreach (var entity in recovery)
         {
+            report.ReinitializedCount++;
+            if (SavedThreadRecovery.OnlyOwnerMissing(entity.Thread?.Stack))
+            {
+                entity.Reset(vm.Context); // removed custom content: silent reset, no compatibility warning
+                continue;
+            }
+            report.ReinitializedByVersionMismatch++;
             var warning = $"Reinitialized object {entity.ObjectID} ({entity}): an unavailable or invalid saved routine prevents exact resume.";
             report.CompatibilityWarnings.Add(warning);
             Console.Error.WriteLine(warning);

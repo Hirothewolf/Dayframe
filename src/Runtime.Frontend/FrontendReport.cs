@@ -60,6 +60,11 @@ public sealed class FrontendReport
     public int SimulationWarningCount { get; set; }
     public string? SimulationFailureLog { get; set; }
     public List<string> CompatibilityWarnings { get; } = [];
+    // SPEC-BETA2 W6: objects reinitialized on the last lot load because a saved routine could not be resumed.
+    // ReinitializedByVersionMismatch is the subset caused by a save schema mismatch (clean saves must report zero of
+    // these); resets caused by removed custom content are silent and only counted in ReinitializedCount.
+    public int ReinitializedCount { get; set; }
+    public int ReinitializedByVersionMismatch { get; set; }
     public bool HostRecoveryApplied => CompatibilityWarnings.Count != 0;
     public bool SaveCompatibilityValidated => false;
     public string Stage { get; set; } = "startup";

@@ -337,7 +337,9 @@ namespace FSO.Files
                 //test for targa
                 str.Seek(-18, SeekOrigin.End);
                 byte[] sig = new byte[16];
-                str.Read(sig, 0, 16);
+                // CA2022: after seeking 18 bytes before the end, at least 16 bytes are guaranteed, so the probe read
+                // always completes; ReadExactly documents that without changing behaviour.
+                str.ReadExactly(sig, 0, 16);
                 str.Seek(0, SeekOrigin.Begin);
                 if (ASCIIEncoding.Default.GetString(sig) == "TRUEVISION-XFILE")
                 {

@@ -12,6 +12,9 @@ public sealed class AndroidRunReport
     public string AndroidRelease { get; set; } = "";
     public int SdkInt { get; set; }
     public string ActiveTheme { get; set; } = "Mobile";
+    /// <summary>SPEC-BETA2: "MinMaxEmulated" when FSOEnvironment.DisableMinMaxBlend is active (GLES has no native
+    /// Min/Max blend and the lightmap passes use additive approximations), otherwise "Native".</summary>
+    public string BlendMode { get; set; } = "Native";
     public string[] SupportedThemes { get; set; } = ["Mobile", "Classic", "Hybrid"];
     public bool SmokeMode { get; set; }
     public bool WorldMode { get; set; }
@@ -41,6 +44,11 @@ public sealed class AndroidRunReport
     public int SimulationErrorCount { get; set; }
     public List<string> SimulationErrors { get; set; } = [];
     public List<string> CompatibilityWarnings { get; set; } = [];
+    // SPEC-BETA2 W6: objects reinitialized on the last lot load because a saved routine could not be resumed.
+    // ReinitializedByVersionMismatch is the subset caused by a save schema mismatch (clean saves must report zero of
+    // these); resets caused by removed custom content are silent and only counted in ReinitializedCount.
+    public int ReinitializedCount { get; set; }
+    public int ReinitializedByVersionMismatch { get; set; }
     public List<string> LoadErrors { get; set; } = [];
     public bool PreflightOk { get; set; }
     public List<string> PreflightIssues { get; set; } = [];

@@ -364,6 +364,8 @@ namespace FSO.Client.UI.Controls
             {
                 m_cursorBlink = true;
                 m_cursorBlinkLastTime = GameFacade.LastUpdateState.Time.TotalGameTime.Ticks;
+                // SPEC-BETA2: on mobile the native IME follows the UI focus; read-only fields never raise it.
+                if (!m_IsReadOnly) FSO.Common.Rendering.Framework.IO.PlatformTextInputHandler.Default.ShowSoftInput();
                 //if (FSOEnvironment.SoftwareKeyboard && FSOEnvironment.SoftwareDepth)
                 //{
                 //    try
@@ -382,6 +384,8 @@ namespace FSO.Client.UI.Controls
             }
             else
             {
+                // SPEC-BETA2: hide the native IME when the field loses focus (mobile only; no-op on desktop).
+                if (!m_IsReadOnly) FSO.Common.Rendering.Framework.IO.PlatformTextInputHandler.Default.HideSoftInput();
                 OnFocusOut?.Invoke(this);
                 m_cursorBlink = false;
                 SelectionEnd = -1;
@@ -414,7 +418,9 @@ namespace FSO.Client.UI.Controls
                     if (OnChange != null) OnChange(this);
                 }
             }
-            if (FSOEnvironment.SoftwareKeyboard && FSOEnvironment.SoftwareDepth && state.InputManager.GetFocus() == this) state.InputManager.SetFocus(null);
+            // SPEC-BETA2: the software-keyboard focus clearing below is a desktop software-rendering workaround; on
+            // Android the native IME owns focus, and clearing it here would drop the text field focus every frame.
+            if (!OperatingSystem.IsAndroid() && FSOEnvironment.SoftwareKeyboard && FSOEnvironment.SoftwareDepth && state.InputManager.GetFocus() == this) state.InputManager.SetFocus(null);
             if (m_IsReadOnly) { return; }
 
             if (FlashOnEmpty)

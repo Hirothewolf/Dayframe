@@ -27,6 +27,20 @@ namespace FSO.SimAntics.Engine
         /** Current instruction **/
         public byte InstructionPointer;
 
+        /// <summary>
+        /// SPEC-BETA2 W6: early validation marker. Set by <see cref="Load"/> when a saved frame's routine cannot be
+        /// resumed (unresolved routine, or instruction pointer past the end of it). Hosts read it before the
+        /// SavedThreadsLoaded hook decides the reset policy, so an invalid frame is never handed to the interpreter.
+        /// </summary>
+        public bool SavedRoutineInvalid { get; private set; }
+
+        /// <summary>
+        /// SPEC-BETA2 W6: true when <see cref="SavedRoutineInvalid"/> is caused by the frame's code owner being absent
+        /// from the installed content (for example custom content the player removed), as opposed to a routine id or
+        /// instruction pointer that no longer matches the current save schema.
+        /// </summary>
+        public bool SavedRoutineOwnerMissing { get; private set; }
+
         /** The object who executed this behavior **/
         public VMEntity Caller;
 
@@ -179,6 +193,11 @@ namespace FSO.SimAntics.Engine
             else Routine = (VMRoutine)Global.Resource.GetRoutine(input.RoutineID);
 
             InstructionPointer = (byte)input.InstructionPointer;
+            // SPEC-BETA2 W6: early validation, before any SavedThreadsLoaded hook runs. Distinguish a missing code
+            // owner (removed custom content) from a routine id / instruction pointer that no longer resolves against
+            // the installed schema; the hosts use this to pick a silent reset versus a reported one.
+            SavedRoutineInvalid = Routine?.Instructions == null || InstructionPointer >= Routine.Instructions.Length;
+            SavedRoutineOwnerMissing = SavedRoutineInvalid && input.RoutineID >= 4096 && CodeOwner?.Resource == null;
             Caller = context.VM.GetObjectById(input.Caller);
             Callee = context.VM.GetObjectById(input.Callee);
             StackObjectID = input.StackObject;

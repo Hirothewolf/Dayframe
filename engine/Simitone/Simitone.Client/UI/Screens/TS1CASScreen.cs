@@ -99,6 +99,12 @@ namespace Simitone.Client.UI.Screens
         public List<CASFamilyMember> WIPFamily = new List<CASFamilyMember>();
         public List<VMAvatar> RepresentFamily = new List<VMAvatar>();
 
+        /// <summary>
+        /// SPEC-BETA2: scratch buffer for the carousel action-cancel pass in Update, so no list is allocated per
+        /// family per frame. CancelAction mutates the source queue, so a copy is still required.
+        /// </summary>
+        private readonly List<FSO.SimAntics.Engine.VMQueuedAction> CarouselQueueBuffer = new List<FSO.SimAntics.Engine.VMQueuedAction>();
+
         public UISimCASPanel CASPanel;
         public UIFamilyCASPanel FamilyPanel;
         public UIFamiliesCASPanel FamiliesPanel;
@@ -705,6 +711,31 @@ namespace Simitone.Client.UI.Screens
 
             GameFacade.Screens.Tween.To(this, 1f, new Dictionary<string, float> { { "FamilySimInterp", (int)mode-1 } }, TweenQuad.EaseInOut);
             Mode = mode;
+            // SPEC-BETA2: apply the lot-view flags for the new mode atomically, so leaving FamilySelect always
+            // restores level 1 / hidden roofs / the generated room cutaway (the Update guard used to be blocked
+            // forever by the first-person camera check in Full3D mode).
+            ApplyCasViewFlags();
+        }
+
+        /// <summary>
+        /// SPEC-BETA2: applies the CAS lot-view flags for the current mode atomically through World.EnterMode/ExitMode:
+        /// FamilySelect shows level 2 with roofs and no cutaway; the edit modes restore level 1, hidden roofs and the
+        /// generated room cutaway.
+        /// </summary>
+        private void ApplyCasViewFlags()
+        {
+            // SPEC-BETA2: null guard — Blueprint/Architecture may be absent while the lot is being (re)loaded or
+            // torn down; skip the flag application instead of throwing.
+            if (World == null || vm?.Context?.Blueprint == null || vm.Context.Architecture == null) return;
+            if (Mode == UICASMode.FamilySelect)
+            {
+                World.EnterMode(2, true, new bool[vm.Context.Blueprint.Cutaway.Length]);
+            }
+            else
+            {
+                World.ExitMode(VMArchitectureTools.GenerateRoomCut(vm.Context.Architecture, 1, World.State.CutRotation,
+                    new HashSet<uint>(vm.Context.RoomInfo.Where(x => x.Room.IsOutside == false).Select(x => (uint)x.Room.RoomID))));
+            }
         }
 
         private void CASPanel_OnRandom()
@@ -755,22 +786,13 @@ namespace Simitone.Client.UI.Screens
             {
                 case UICASMode.FamilySelect:
                     if (World.State.Level != 2)
-                    {
-                        World.State.Level = 2;
-                        World.State.DrawRoofs = true;
-                        vm.Context.Blueprint.Cutaway = new bool[vm.Context.Blueprint.Cutaway.Length];
-                        vm.Context.Blueprint.Changes.SetFlag(BlueprintGlobalChanges.WALL_CUT_CHANGED);
-                    }
+                        ApplyCasViewFlags();
                     break;
                 default:
-                    if (World.State.Level != 1 && Cam == null)
-                    {
-                        World.State.Level = 1;
-                        World.State.DrawRoofs = false;
-                        vm.Context.Blueprint.Cutaway = VMArchitectureTools.GenerateRoomCut(vm.Context.Architecture, World.State.Level, World.State.CutRotation, 
-                            new HashSet<uint>(vm.Context.RoomInfo.Where(x => x.Room.IsOutside == false).Select(x => (uint)x.Room.RoomID)));
-                        vm.Context.Blueprint.Changes.SetFlag(BlueprintGlobalChanges.WALL_CUT_CHANGED);
-                    }
+                    // SPEC-BETA2: the restore used to be skipped entirely while the first-person camera was active
+                    // (Full3D), leaving FamilySelect's level-2/roofs-on flags stuck. Restore unconditionally.
+                    if (World.State.Level != 1)
+                        ApplyCasViewFlags();
                     break;
             }
 
@@ -826,8 +848,10 @@ namespace Simitone.Client.UI.Screens
                 {
                     fam.SetMotiveData((VMMotive)i, 100);
                 }
-                var q = new List<FSO.SimAntics.Engine.VMQueuedAction>(fam.Thread.Queue);
-                foreach (var action in q)
+                // SPEC-BETA2: reuse a scratch buffer instead of allocating a fresh list per family per frame.
+                CarouselQueueBuffer.Clear();
+                CarouselQueueBuffer.AddRange(fam.Thread.Queue);
+                foreach (var action in CarouselQueueBuffer)
                     fam.Thread.CancelAction(action.UID);
             }
         }

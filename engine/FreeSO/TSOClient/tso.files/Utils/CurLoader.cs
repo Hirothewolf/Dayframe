@@ -44,7 +44,15 @@ namespace FSO.Files.Utils
                 outIO.Write(0);
                 outIO.Write(14);
                 var data = new byte[size];
-                stream.Read(data, 0, size);
+                // CA2022: cursor files can be truncated user imports, so the read is looped to fill as much as the
+                // stream offers instead of a single potentially-short Read (behaviour on short files is unchanged).
+                var dataRead = 0;
+                while (dataRead < data.Length)
+                {
+                    var got = stream.Read(data, dataRead, data.Length - dataRead);
+                    if (got <= 0) break;
+                    dataRead += got;
+                }
                 outIO.Write(data);
 
                 tempbmp.Seek(0, SeekOrigin.Begin);

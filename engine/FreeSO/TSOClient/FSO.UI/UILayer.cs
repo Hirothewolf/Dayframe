@@ -393,6 +393,20 @@ namespace FSO.Client.UI
         }
 
         private List<DialogReference> Dialogs = new List<DialogReference>();
+        /// <summary>
+        /// SPEC-BETA2: true while any popup dialog is open (the Android Back button can close one).
+        /// </summary>
+        public bool HasOpenDialog => Dialogs.Count > 0;
+        /// <summary>
+        /// SPEC-BETA2: closes the most recently opened popup dialog (Android Back button). Returns false when no
+        /// dialog is open; the caller decides what Back does then.
+        /// </summary>
+        public bool CloseTopDialog()
+        {
+            if (Dialogs.Count == 0) return false;
+            RemoveDialog(Dialogs[Dialogs.Count - 1]);
+            return true;
+        }
         public void AddDialog(DialogReference dialog)
         {
             //dialogContainer.Add(dialog.Dialog);

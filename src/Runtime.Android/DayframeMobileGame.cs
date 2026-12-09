@@ -36,6 +36,8 @@ internal interface IDayframeAndroidHostGame : IDisposable
     void UpdateDisplayMetrics(int screenWidthPx, int screenHeightPx, SafeAreaInsets safeArea);
     void OnHostPaused();
     void OnHostResumed();
+    /// <summary>SPEC-BETA2: routes the Android Back button; true when the press was consumed.</summary>
+    bool HandleAndroidBack();
 }
 
 /// <summary>
@@ -129,6 +131,8 @@ internal sealed class DayframeMobileGame : SimitoneGame, IDayframeAndroidHostGam
         FSO.LotView.Model.ScrollBuffer.BUFFER_PADDING = 512;
         FSOEnvironment.SoftwareKeyboard = true;
         FSOEnvironment.DisableMinMaxBlend = true;
+        // SPEC-BETA2 telemetry: GLES has no native Min/Max blend; the lightmap passes run additive approximations.
+        report.BlendMode = FSOEnvironment.DisableMinMaxBlend ? "MinMaxEmulated" : "Native";
         FSOEnvironment.UseMRT = false;
         if (experimentalHardwareDepth)
         {
@@ -237,6 +241,9 @@ internal sealed class DayframeMobileGame : SimitoneGame, IDayframeAndroidHostGam
         this.userDataDir = Path.Combine(workspaceDir, "user", "data");
         this.report = report;
         this.hostActivity = hostActivity;
+        // SPEC-BETA2: the native soft keyboard follows UI text focus on Android.
+        if (hostActivity != null)
+            FSO.Common.Rendering.Framework.IO.PlatformTextInputHandler.Default = new AndroidTextInputHandler(hostActivity);
 
         report.SafeAreaInsetsPx = [safeArea.Left, safeArea.Top, safeArea.Right, safeArea.Bottom];
         report.SafeAreaApplied = true;
@@ -263,14 +270,25 @@ internal sealed class DayframeMobileGame : SimitoneGame, IDayframeAndroidHostGam
     {
         savedThreadsHandler = vm =>
         {
+            // SPEC-BETA2 W6 recovery policy: never pass an unresolved saved routine into the interpreter. Causes are
+            // differentiated: a stack whose invalid frames all trace to an absent code owner (removed custom content)
+            // resets silently; anything else is a save schema mismatch. Deserialization already adapts frames to the
+            // current schema through the version fields of the thread/frame marshals, so a reset here means that
+            // adaptation could not fully resolve the routine, and it is reported and counted.
             var recovery = vm.Entities.Where(entity => NeedsSavedThreadReset(entity.Thread?.Stack)).ToArray();
             foreach (var entity in recovery)
             {
+                var silent = OnlyOwnerMissingSavedThread(entity.Thread?.Stack);
                 var warning = $"Reinitialized object {entity.ObjectID} ({entity}): unavailable or invalid saved routine.";
                 lock (reportSync)
                 {
-                    if (!report.CompatibilityWarnings.Contains(warning))
-                        report.CompatibilityWarnings.Add(warning);
+                    report.ReinitializedCount++;
+                    if (!silent)
+                    {
+                        report.ReinitializedByVersionMismatch++;
+                        if (!report.CompatibilityWarnings.Contains(warning))
+                            report.CompatibilityWarnings.Add(warning);
+                    }
                 }
                 entity.Reset(vm.Context);
             }
@@ -298,9 +316,17 @@ internal sealed class DayframeMobileGame : SimitoneGame, IDayframeAndroidHostGam
     }
 
     private static bool NeedsSavedThreadReset(IEnumerable<VMStackFrame>? frames) =>
-        frames != null && frames.Any(frame =>
-            frame is not VMDirectControlFrame
-            && (frame.Routine?.Instructions == null || frame.InstructionPointer >= frame.Routine.Instructions.Length));
+        frames != null && frames.Any(frame => frame is not VMDirectControlFrame && NeedsFrameResetSavedThread(frame));
+
+    private static bool NeedsFrameResetSavedThread(VMStackFrame frame) =>
+        frame.Routine?.Instructions == null || frame.InstructionPointer >= frame.Routine.Instructions.Length;
+
+    // SPEC-BETA2 W6: true when every invalid frame of the stack traces to an absent code owner (removed custom
+    // content), with no save schema mismatch involved. The cause marker comes from the early validation in
+    // VMStackFrame.Load, which runs before the SavedThreadsLoaded hook.
+    private static bool OnlyOwnerMissingSavedThread(IEnumerable<VMStackFrame>? frames) => frames != null
+        && frames.Where(frame => frame is not VMDirectControlFrame && NeedsFrameResetSavedThread(frame))
+                 .All(frame => frame.SavedRoutineOwnerMissing);
 
     public void UpdateDisplayMetrics(int screenWidthPx, int screenHeightPx, SafeAreaInsets safeArea)
     {
@@ -332,6 +358,33 @@ internal sealed class DayframeMobileGame : SimitoneGame, IDayframeAndroidHostGam
         UIDebugOverlay.ResetFrameTiming();
         FinalizeReportState();
         WriteReportCheckpoint();
+    }
+
+    /// <summary>
+    /// SPEC-BETA2: Android Back button routing.
+    /// Error screen: not consumed — the activity's default handling exits (existing behaviour).
+    /// Open popup dialog: the topmost one is closed (a travel transition curtain is never cancelled by Back).
+    /// Gameplay: the lot is paused/resumed through the existing speed control (there is no dedicated pause-menu
+    /// widget); a blocked VM (mid-transition) is consumed without state change.
+    /// </summary>
+    public bool HandleAndroidBack()
+    {
+        if (failureStage != null) return false;
+
+        var screens = GameFacade.Screens;
+        if (screens != null && screens.HasOpenDialog && !UITravelTransition.Active)
+        {
+            screens.CloseTopDialog();
+            return true;
+        }
+
+        if (GameFacade.Screens?.CurrentUIScreen is TS1GameScreen ts1)
+        {
+            ts1.TogglePauseForBackButton();
+            return true;
+        }
+
+        return false;
     }
 
     protected override void Initialize()

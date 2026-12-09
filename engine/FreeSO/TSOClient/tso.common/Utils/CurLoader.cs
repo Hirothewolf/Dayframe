@@ -76,7 +76,15 @@ namespace FSO.Common.Utils
 
                 //ok... now write the bitmap data to a fake bitmap
                 var data = new byte[size];
-                stream.Read(data, 0, size);
+                // CA2022: cursor files can be truncated user imports, so the read is looped to fill as much as the
+                // stream offers instead of a single potentially-short Read (behaviour on short files is unchanged).
+                var dataRead = 0;
+                while (dataRead < data.Length)
+                {
+                    var got = stream.Read(data, dataRead, data.Length - dataRead);
+                    if (got <= 0) break;
+                    dataRead += got;
+                }
                 // Dayframe (DF-UI-04): the pixel offset of the file header is 14 + DIB header + palette (62 for the game's 1-bit
                 // cursors). It was 14, which a decoder that honours the field (stb, used by MonoGame's Texture2D.FromStream)
                 // reads as a negative palette: every pixel came out black and opaque, so each custom cursor was a solid square.

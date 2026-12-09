@@ -342,7 +342,7 @@ namespace FSO.SimAntics.Engine
                 // finally blocks still restore this thread while it unwinds.
                 catch (Exception e) when (!(e is VMNestingLimitException))
                 {
-                    if (e is ThreadAbortException) throw e;
+                    if (e is ThreadAbortException) throw;
                     //we need to catch these so that the parent can be restored.
                     failed = true;
                     ReportCaught(e, RunInStackOutcome(e, ts1));
@@ -921,7 +921,7 @@ namespace FSO.SimAntics.Engine
                 }
 #endif
 
-                if (e is ThreadAbortException) throw e;
+                if (e is ThreadAbortException) throw;
                 // DF-VM-02: a tree break is the game data's own stop in TS1, not a fault of this VM. The original game
                 // resets the object without a dialog and never deletes it for this, so neither does this handler.
                 var treeBreak = e is VMTreeBreakException;

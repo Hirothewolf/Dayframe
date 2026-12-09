@@ -164,7 +164,7 @@ namespace FSO.Common.WorldGeometry.Paths
                     {
                         result.RemoveAt(i);
                     }
-                    else;
+                    else
                     {
                         break;
                     }
