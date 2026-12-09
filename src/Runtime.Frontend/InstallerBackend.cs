@@ -256,7 +256,9 @@ internal static class InstallerBackend
             if (File.Exists(Path.Combine(trimmed, "Setup", "data1.hdr"))
                 || File.Exists(Path.Combine(trimmed, "data1.hdr")))
                 return InstallerSourceKind.MediaFolder;
-            if (Directory.Exists(Path.Combine(trimmed, "GameData")))
+            var gameDataDir = Path.Combine(trimmed, "GameData");
+            if (Directory.Exists(gameDataDir)
+                && Directory.EnumerateFiles(gameDataDir, "*.far", new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive, RecurseSubdirectories = true }).Any())
                 return InstallerSourceKind.InstalledFolder;
         }
         return fallback;

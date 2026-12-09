@@ -54,7 +54,7 @@ public static class WorkspaceLanguage
 
     private static readonly string[] BetaSelectorTagList =
     [
-        "en", "fr", "de", "it", "es", "nl", "da", "sv", "no", "fi", "pt-BR"
+        "en", "fr", "de", "it", "es", "nl", "da", "sv", "no", "fi", "pt-BR", "pl"
     ];
 
     private static readonly HashSet<string> BetaSelectorSet =

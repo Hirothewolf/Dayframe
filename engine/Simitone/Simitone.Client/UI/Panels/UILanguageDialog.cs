@@ -45,14 +45,15 @@ namespace Simitone.Client.UI.Panels
             new DayframeLanguageOption("pt-BR", 14, "PT-BR", "Português (Brasil)", true, "Interface e textos do jogo"),
             new DayframeLanguageOption("en",     1, "EN",    "English",            true, "Interface & game text"),
             new DayframeLanguageOption("es",     6, "ES",    "Español",            true, "Interfaz y textos del juego"),
-            new DayframeLanguageOption("fr",     3, "FR",    "Français",           false, ""),
-            new DayframeLanguageOption("de",     4, "DE",    "Deutsch",            false, ""),
-            new DayframeLanguageOption("it",     5, "IT",    "Italiano",           false, ""),
-            new DayframeLanguageOption("nl",     7, "NL",    "Nederlands",         false, ""),
-            new DayframeLanguageOption("da",     8, "DA",    "Dansk",              false, ""),
-            new DayframeLanguageOption("sv",     9, "SV",    "Svenska",            false, ""),
-            new DayframeLanguageOption("no",    10, "NO",    "Norsk",              false, ""),
-            new DayframeLanguageOption("fi",    11, "FI",    "Suomi",              false, "")
+            new DayframeLanguageOption("fr",     3, "FR",    "Français",           true, "Interface et textes du jeu"),
+            new DayframeLanguageOption("de",     4, "DE",    "Deutsch",            true, "Oberfläche & Spieltexte"),
+            new DayframeLanguageOption("it",     5, "IT",    "Italiano",           true, "Interfaccia e testi di gioco"),
+            new DayframeLanguageOption("nl",     7, "NL",    "Nederlands",         true, "Interface & spelteksten"),
+            new DayframeLanguageOption("da",     8, "DA",    "Dansk",              true, "Grænseflade & spiltekst"),
+            new DayframeLanguageOption("sv",     9, "SV",    "Svenska",            true, "Gränssnitt & speltexter"),
+            new DayframeLanguageOption("no",    10, "NO",    "Norsk",              true, "Grensesnitt & spilltekster"),
+            new DayframeLanguageOption("fi",    11, "FI",    "Suomi",              true, "Käyttöliittymä & pelitekstit"),
+            new DayframeLanguageOption("pl",    16, "PL",    "Polski",             true, "Interfejs i teksty gry")
         };
 
         public static DayframeLanguageOption FindOption(string tag)

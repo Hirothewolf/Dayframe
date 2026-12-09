@@ -39,6 +39,7 @@ namespace FSO.Client.GameContent
                 case STRLangCode.Swedish: return CultureInfo.GetCultureInfo("sv-SE");
                 case STRLangCode.Norwegian: return CultureInfo.GetCultureInfo("nb-NO");
                 case STRLangCode.Finish: return CultureInfo.GetCultureInfo("fi-FI");
+                case STRLangCode.Polish: return CultureInfo.GetCultureInfo("pl-PL");
                 default: return CultureInfo.InvariantCulture;
             }
         }
