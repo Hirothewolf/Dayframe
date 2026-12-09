@@ -736,8 +736,10 @@ internal sealed class InstallerRootElement : UIContainer
                 if (browseOpen) browseOpen = false;
                 else if (stage == InstallerStage.S2Source && pathFieldFocused) { pathFieldFocused = false; pathAllSelected = false; }
                 else if (stage == InstallerStage.S5Importing) RequestCancelImport();
-                else if (stage == InstallerStage.S8Ready || stage == InstallerStage.S1Language)
-                    finish(false, completedSummary, selectedLanguageTag, false);
+                else if (stage == InstallerStage.S3Error) { inlineWarning = null; stage = InstallerStage.S2Source; }
+                else if (stage == InstallerStage.S4Components) { inlineWarning = null; stage = InstallerStage.S2Source; }
+                else if (stage == InstallerStage.S5Error) { inlineWarning = null; stage = analysis != null ? InstallerStage.S4Components : InstallerStage.S2Source; }
+                else if (stage == InstallerStage.S8Ready) finish(false, completedSummary, selectedLanguageTag, false);
             }
 
             ProcessS2KeyboardInput(state, dt);
@@ -1675,11 +1677,7 @@ internal sealed class InstallerRootElement : UIContainer
         {
             pathSt.Color = UIBlueprintStyle.NavySubText * 0.75f;
             shownPath = pathSt.TruncateToWidth(ContentStrings.Tr("@inst.s2.path_placeholder"), pathTextW);
-            if (pathFieldFocused && ((int)(animClock * 2f) % 2 == 0))
-            {
-                pathSt.Color = UIBlueprintStyle.NavyText;
-                shownPath = "|";
-            }
+
         }
         else
         {
@@ -1696,6 +1694,8 @@ internal sealed class InstallerRootElement : UIContainer
             }
         }
         DrawLocalString(batch, shownPath, Vector2.Zero, pathSt, new Rectangle(pathBox.X + 14, pathBox.Y, pathTextW, pathBox.Height), TextAlignment.Left | TextAlignment.Middle);
+        if (!hasPath && pathFieldFocused && ((int)(animClock * 2f) % 2 == 0))
+            UIBlueprintStyle.FillRounded(this, batch, new Rectangle(pathBox.X + 11, pathBox.Y + 10, 2, pathBox.Height - 20), 1, UIBlueprintStyle.NavyText);
 
         if (hasPath)
         {

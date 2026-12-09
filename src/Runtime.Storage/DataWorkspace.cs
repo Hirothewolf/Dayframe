@@ -99,7 +99,6 @@ public sealed partial class DataWorkspace
             using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             if (Inventory.Hash(input, entry.Path, cancellation, progress, output) != entry)
                 throw new InvalidDataException($"Source changed while copying: {entry.Path}");
-            output.Flush(flushToDisk: true);
         }
     }
 

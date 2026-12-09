@@ -136,8 +136,10 @@ internal static class InstallerBackend
                 if (!Directory.Exists(candidate)) return;
                 var full = Path.GetFullPath(candidate);
                 if (!seen.Add(full)) return;
-                if (Directory.Exists(Path.Combine(full, "GameData"))
-                    && File.Exists(Path.Combine(full, "UserData", "Neighborhood.iff")))
+                var gameDataDir = Path.Combine(full, "GameData");
+                if (Directory.Exists(gameDataDir)
+                    && File.Exists(Path.Combine(full, "UserData", "Neighborhood.iff"))
+                    && Directory.EnumerateFiles(gameDataDir, "*.far", new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive, RecurseSubdirectories = true }).Any())
                 {
                     results.Add(new DetectedSourceItem(
                         InstallerSourceKind.InstalledFolder,
@@ -202,6 +204,29 @@ internal static class InstallerBackend
         {
             TryAddInstalledFolder(@"C:\Program Files (x86)\MAXIS\The Sims");
             TryAddInstalledFolder(@"C:\Program Files\MAXIS\The Sims");
+            try
+            {
+                foreach (var drive in DriveInfo.GetDrives())
+                {
+                    if (ct.IsCancellationRequested || results.Count >= 4) break;
+                    if (drive.DriveType != DriveType.Fixed || !drive.IsReady) continue;
+                    var root = drive.RootDirectory.FullName;
+                    TryAddInstalledFolder(Path.Combine(root, "Program Files (x86)", "MAXIS", "The Sims"));
+                    TryAddInstalledFolder(Path.Combine(root, "Program Files", "MAXIS", "The Sims"));
+                    TryAddInstalledFolder(Path.Combine(root, "MAXIS", "The Sims"));
+                    TryAddInstalledFolder(Path.Combine(root, "Games", "The Sims"));
+                    try
+                    {
+                        foreach (var sub in Directory.EnumerateDirectories(root))
+                        {
+                            if (ct.IsCancellationRequested || results.Count >= 4) break;
+                            TryAddInstalledFolder(sub);
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
         }
         else if (OperatingSystem.IsLinux())
         {
@@ -449,24 +474,31 @@ internal static class InstallerBackend
         {
             var instCopyPaths = new Dictionary<string, long>(StringComparer.Ordinal);
             long instCopyBytes = 0;
+            bool instCopyStarted = false;
             var inst = workspace.Import(analysis.SourcePath, ct, p =>
             {
                 lock (progressLock)
                 {
                     if (p.Phase == "copy" && !string.IsNullOrEmpty(p.RelativePath))
                     {
+                        instCopyStarted = true;
                         long prev = instCopyPaths.GetValueOrDefault(p.RelativePath);
                         if (p.Bytes > prev) { instCopyBytes += p.Bytes - prev; instCopyPaths[p.RelativePath] = p.Bytes; }
                         progressState.PhaseIndex = 0;
                         progressState.FilesDone = Math.Min(plannedFiles, instCopyPaths.Count);
                         progressState.BytesDone = Math.Min(plannedBytes, instCopyBytes);
                         float cFrac = Math.Clamp(instCopyBytes / (float)Math.Max(1, plannedBytes), 0f, 1f);
-                        progressState.Fraction = Math.Clamp(0.05f + 0.55f * cFrac, progressState.Fraction, 0.60f);
+                        progressState.Fraction = Math.Max(progressState.Fraction, Math.Clamp(0.15f + 0.45f * cFrac, 0.15f, 0.60f));
+                    }
+                    else if (!instCopyStarted)
+                    {
+                        progressState.PhaseIndex = 0;
+                        progressState.Fraction = Math.Min(0.15f, Math.Max(progressState.Fraction, 0.02f) + 0.00005f);
                     }
                     else
                     {
                         progressState.PhaseIndex = 1;
-                        progressState.Fraction = Math.Clamp(Math.Max(progressState.Fraction, 0.62f) + 0.0001f, 0.62f, 0.72f);
+                        progressState.Fraction = Math.Min(0.72f, Math.Max(progressState.Fraction, 0.62f) + 0.0001f);
                     }
                 }
             });
@@ -498,7 +530,7 @@ internal static class InstallerBackend
                         long prev = sessPaths.GetValueOrDefault(p.RelativePath);
                         if (p.Bytes > prev) { sessBytes += p.Bytes - prev; sessPaths[p.RelativePath] = p.Bytes; }
                         float sFrac = Math.Clamp(sessBytes / (float)totalInstBytes, 0f, 1f);
-                        progressState.Fraction = Math.Clamp(0.75f + 0.17f * sFrac, progressState.Fraction, 0.92f);
+                        progressState.Fraction = Math.Max(progressState.Fraction, Math.Clamp(0.75f + 0.17f * sFrac, 0.75f, 0.92f));
                     }
                     else if (p.Phase == "verify-session")
                     {

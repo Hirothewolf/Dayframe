@@ -91,7 +91,7 @@ public static class Inventory
     }
 
     internal static FileStream Open(string root, string relative) =>
-        new(LocalPaths.Resolve(root, relative), FileMode.Open, FileAccess.Read, FileShare.Read);
+        new(LocalPaths.Resolve(root, relative), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
 
     internal static ContentEntry Hash(Stream stream, string relative, CancellationToken cancellation,
         Action<ImportProgress>? progress = null, Stream? copyTo = null)
