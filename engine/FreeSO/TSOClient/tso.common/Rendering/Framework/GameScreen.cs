@@ -46,6 +46,16 @@ namespace FSO.Common.Rendering.Framework
         }
 
         /// <summary>
+        /// SPEC-BETA2: mobile hosts route committed soft-keyboard text here (the Android window exposes no
+        /// TextInput event). Characters join the same per-frame channel as the desktop event path and are
+        /// consumed by the focused text field; backspace is delivered as '\b'.
+        /// </summary>
+        public static void TextInputChar(char character)
+        {
+            TextCharacters.Add(character);
+        }
+
+        /// <summary>
         /// Adds a graphical element to this scene.
         /// </summary>
         /// <param name="layer">Element inheriting from IGraphicsLayer.</param>

@@ -263,10 +263,12 @@ internal sealed class AndroidSetupOverlay : FrameLayout
     private void ShowLanguageDialog()
     {
         var nativeNames = Array.ConvertAll(AllLanguages, option => option.NativeName);
-        new AlertDialog.Builder(activity)
-            .SetTitle(Tr("language_dialog_title"))
-            .SetItems(nativeNames, (_, e) => SelectLanguage(AllLanguages[e.Which].Tag))
-            .Show();
+        // The managed-handler SetItems overload is typed to return a nullable Builder (binding quirk: it always
+        // returns the same instance), so the fluent chain is avoided; each call is a statement on the builder.
+        var builder = new AlertDialog.Builder(activity);
+        builder.SetTitle(Tr("language_dialog_title"));
+        builder.SetItems(nativeNames, (_, e) => SelectLanguage(AllLanguages[e.Which].Tag));
+        builder.Show();
     }
 
     private void UpdateLanguagePills()

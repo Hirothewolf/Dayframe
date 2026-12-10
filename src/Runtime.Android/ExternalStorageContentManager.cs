@@ -166,7 +166,7 @@ internal sealed class ExternalStorageContentManager : ContentManager
     /// SPEC-BETA2: DeviceReset is the only place the framework framebuffer cache is cleared. Every GL name dies with
     /// the device, so the cached references are dropped and the next frame re-shares from scratch.
     /// </summary>
-    private static void OnSharedDepthDeviceReset(object sender, EventArgs e)
+    private static void OnSharedDepthDeviceReset(object? sender, EventArgs e)
     {
         cachedWorld = null;
         cachedPpxColor = null;

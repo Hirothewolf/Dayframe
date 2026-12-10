@@ -3,6 +3,7 @@ using Android.Content;
 using Android.Content.PM;
 using Android.OS;
 using Android.Views;
+using Android.Widget;
 using Microsoft.Xna.Framework;
 using RuntimeLab.Storage;
 using RuntimeLab.UI;
@@ -28,8 +29,16 @@ public sealed class DayframeActivity : AndroidGameActivity
 
     private IDayframeAndroidHostGame? game;
     private View? gameView;
+    private AndroidImeBridge? imeBridge;
     private AndroidSetupOverlay? setupOverlay;
     private readonly AndroidRunReport report = new();
+
+    /// <summary>
+    /// SPEC-BETA2: the hidden IME commit target attached next to the game view; null until the game launches
+    /// (or when the view hierarchy is not a content frame). The soft-keyboard handler and the game's per-frame
+    /// text drain both go through it.
+    /// </summary>
+    internal AndroidImeBridge? ImeBridge => imeBridge;
 
     private string externalWorkspace = "";
     private string diagnosticsDir = "";
@@ -182,6 +191,16 @@ public sealed class DayframeActivity : AndroidGameActivity
         if (gameView != null)
         {
             SetContentView(gameView);
+            // SPEC-BETA2: the hidden IME target sits inside the content frame next to the game view; the native
+            // soft keyboard commits into it and DayframeMobileGame drains the queued text each frame.
+            if (gameView.Parent is FrameLayout contentFrame)
+            {
+                imeBridge = new AndroidImeBridge(this);
+                contentFrame.AddView(imeBridge, new FrameLayout.LayoutParams(1, 1)
+                {
+                    Gravity = GravityFlags.Bottom | GravityFlags.End,
+                });
+            }
         }
         game.Run();
     }
@@ -191,12 +210,18 @@ public sealed class DayframeActivity : AndroidGameActivity
     /// gameplay). When the game does not consume it — error screen, or no game running yet — the platform default
     /// handling exits the activity, which is the existing behaviour.
     /// </summary>
+    /// <remarks>
+    /// OnBackPressed is the back path for the whole supported range (minSdk 26); the API-33 deprecation only applies
+    /// to the newer OnBackPressedDispatcher, which this app does not adopt.
+    /// </remarks>
+#pragma warning disable CA1422 // OnBackPressed remains the active back path below API 33, which the app supports.
     public override void OnBackPressed()
     {
         if (game != null && game.HandleAndroidBack())
             return;
         base.OnBackPressed();
     }
+#pragma warning restore CA1422
 
     protected override void OnResume()
     {

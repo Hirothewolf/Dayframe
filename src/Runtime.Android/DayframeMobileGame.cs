@@ -559,13 +559,16 @@ internal sealed class DayframeMobileGame : SimitoneGame, IDayframeAndroidHostGam
             {
                 try
                 {
-                    new Android.App.AlertDialog.Builder(activity)
-                        .SetTitle("Dayframe")
-                        .SetMessage(body)
-                        .SetCancelable(false)
-                        .SetPositiveButton("Tentar novamente", (_, _) => { nativeErrorDialogShown = false; RetryStartup(); })
-                        .SetNegativeButton("Sair", (_, _) => RequestExit())
-                        .Show();
+                    // The managed-handler Set*Button overloads are typed to return a nullable Builder (binding quirk:
+                    // they always return the same instance), so the fluent chain is avoided; each call is a statement
+                    // on the builder.
+                    var builder = new Android.App.AlertDialog.Builder(activity);
+                    builder.SetTitle("Dayframe");
+                    builder.SetMessage(body);
+                    builder.SetCancelable(false);
+                    builder.SetPositiveButton("Tentar novamente", (_, _) => { nativeErrorDialogShown = false; RetryStartup(); });
+                    builder.SetNegativeButton("Sair", (_, _) => RequestExit());
+                    builder.Show();
                 }
                 catch { }
             });
@@ -617,6 +620,26 @@ internal sealed class DayframeMobileGame : SimitoneGame, IDayframeAndroidHostGam
     }
 #endif
 
+    private readonly List<char> imeTextBuffer = new();
+
+    /// <summary>
+    /// SPEC-BETA2: drains characters committed by the native IME (via the hidden AndroidImeBridge) into the
+    /// engine's per-frame text channel — the same channel the desktop Window.TextInput event feeds. Runs on
+    /// the game thread, before the screen consumes the frame's text; backspace arrives as '\b'.
+    /// </summary>
+    private void DrainImeTextInput()
+    {
+        if (hostActivity is not DayframeActivity activity) return;
+        var bridge = activity.ImeBridge;
+        if (bridge == null) return;
+        imeTextBuffer.Clear();
+        if (bridge.TryDequeueAll(imeTextBuffer))
+        {
+            foreach (var character in imeTextBuffer)
+                FSO.Common.Rendering.Framework.GameScreen.TextInputChar(character);
+        }
+    }
+
     protected override void Update(GameTime gameTime)
     {
         if (startupFailed)
@@ -628,6 +651,8 @@ internal sealed class DayframeMobileGame : SimitoneGame, IDayframeAndroidHostGam
 #endif
             return;
         }
+
+        DrainImeTextInput();
 
         var perfUpdateStart = Stopwatch.GetTimestamp();
         try
