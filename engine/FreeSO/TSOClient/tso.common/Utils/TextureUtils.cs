@@ -1,5 +1,6 @@
 ﻿using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using System.Diagnostics;
 
 namespace FSO.Common.Utils
 {
@@ -533,12 +534,18 @@ namespace FSO.Common.Utils
 
         public static void UploadTexData<T>(Texture2D texture, TextureData<T>[] data) where T : struct
         {
+            // Stutter probe: every synchronous SetData upload batch (game-thread digest or inline
+            // decode path) is accumulated for hitch attribution; allocation-free timestamp pair.
+            // SPEC-BETA2: probe-gated — desktop (probe disabled) skips even the timestamp reads.
+            var probeOn = HitchProbeMetrics.Enabled;
+            var uploadStart = probeOn ? Stopwatch.GetTimestamp() : 0;
             for (int i = 0; i < data.Length; i++)
             {
                 ref var item = ref data[i];
 
                 texture.SetData<T>(item.Level, null, item.Data, 0, item.Data.Length * item.ElemMultiplier);
             }
+            if (probeOn) HitchProbeMetrics.AddTextureWork(Stopwatch.GetTimestamp() - uploadStart);
         }
 
 

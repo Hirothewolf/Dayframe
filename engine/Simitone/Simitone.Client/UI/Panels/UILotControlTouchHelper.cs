@@ -40,6 +40,12 @@ namespace Simitone.Client.UI.Panels
 
         private UIRotationAnimation RotationAnim;
 
+        /// <summary>
+        /// SPEC-BETA2 (FIX-B): set while a suppressed pan drag has actually displaced the view; consumed by
+        /// the suppression true->false edge in Update to request exactly one static-surface rebuild on release.
+        /// </summary>
+        private bool PannedSinceSuppress;
+
         private float[] SnapZooms =
         {
             0.25f,
@@ -99,6 +105,32 @@ namespace Simitone.Client.UI.Panels
             }
 
             MiceDown = new HashSet<int>(MiceDown.Intersect(state.MouseStates.Select(x => x.ID)));
+
+            // SPEC-BETA2 (FIX-B): pan-gesture static rebuild suppression, evaluated at exactly ONE point per
+            // update from live gesture state so the flag can never get stuck: it is armed only while the
+            // previous frame ended in an active one-finger scroll drag (Mode == 1 with exactly one pointer
+            // down). Every other condition — release, cancel, a second finger landing (pinch), tap/hold
+            // modes, or focus loss draining MiceDown — clears it here, and the true->false edge requests
+            // exactly one static rebuild via WorldState.RequestStaticRebuildOnRelease (only if the drag
+            // displaced the view). The world dying with the flag set is harmless: the state dies with it.
+            var panWorld = Master?.World;
+            if (panWorld != null)
+            {
+                var panActive = Mode == 1 && MiceDown.Count == 1;
+                if (panWorld.State.SuppressStaticRebuild != panActive)
+                {
+                    if (panActive)
+                    {
+                        panWorld.State.SuppressStaticRebuild = true;
+                    }
+                    else
+                    {
+                        panWorld.State.SuppressStaticRebuild = false;
+                        if (PannedSinceSuppress) panWorld.State.RequestStaticRebuildOnRelease();
+                        PannedSinceSuppress = false;
+                    }
+                }
+            }
 
             int transitionTo = -2;
             if (MiceDown.Count == 0)
@@ -182,6 +214,9 @@ namespace Simitone.Client.UI.Panels
                                 var newTap = new Point(mouse.MouseState.X, mouse.MouseState.Y);
                                 ScrollVelocity = (newTap - TapPoint).ToVector2();
                                 TapPoint = newTap;
+                                // SPEC-BETA2 (FIX-B): this drag frame displaced the view — remember it so the
+                                // suppression true->false edge requests a static rebuild on release.
+                                if (ScrollVelocity.LengthSquared() > 0f) PannedSinceSuppress = true;
                             }
                         }
                     }

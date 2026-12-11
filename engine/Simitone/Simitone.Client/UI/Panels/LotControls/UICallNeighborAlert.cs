@@ -26,6 +26,15 @@ namespace Simitone.Client.UI.Panels.LotControls
         
         public event Action<int> OnResult;
 
+        /// <summary>
+        /// SPEC-BETA2 (F1): programmatic Cancel (Android Back) — same result path as the Cancel button,
+        /// including the close animation and button disable handled by the panel.
+        /// </summary>
+        public void CancelFromBack()
+        {
+            NPanel?.CancelSelection();
+        }
+
         public UICallNeighborAlert(short callerNID, VM vm)
         {
             Caption = FSO.Client.GameContent.ContentStrings.LocalizeUI("Call Neighbour", "Ligar para Vizinho");
@@ -55,6 +64,14 @@ namespace Simitone.Client.UI.Panels.LotControls
         private int IconCenterX;
 
         public event Action<int> OnResult;
+
+        /// <summary>
+        /// SPEC-BETA2 (F1): programmatic Cancel (Android Back) — fires the same result as the Cancel button.
+        /// </summary>
+        public void CancelSelection()
+        {
+            OnResult?.Invoke(-1);
+        }
 
         public UICallNeighborPanel(short callerNID, VM vm, int panelWidth = 1030, int listHeight = 350)
         {

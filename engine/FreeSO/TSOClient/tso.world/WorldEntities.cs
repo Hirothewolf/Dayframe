@@ -87,9 +87,36 @@ namespace FSO.LotView
             _2d.OffsetTile(new Vector3());
             _2d.PrepareImmediate(Effects.WorldBatchTechniques.drawZSpriteDepthChannel);
 
-            foreach (var avatar in Blueprint.Avatars)
+            void AvatarPass(bool depthPass)
             {
-                if (avatar.Level <= state.Level) avatar.Draw(gd, state);
+                foreach (var avatar in Blueprint.Avatars)
+                {
+                    if (avatar.Level <= state.Level)
+                    {
+                        avatar.Draw(gd, state);
+                    }
+                }
+            }
+
+            // SPEC-BETA2 (through-wall, Android/GLES): with SoftwareDepth the 2D sprite passes
+            // (walls, floors, objects) keep their depth exclusively in the packed color target —
+            // the hardware depth buffer never receives wall depth — so the avatar meshes, which
+            // used only the hardware test here, showed through walls. Route the whole avatar
+            // pass through the same PPX two-pass (stencil replace + depthMap color pass, stencil
+            // equal + depthOutMode write pass) that every other world element already uses, so
+            // the VitaboyiOS shader compares the mesh against — and writes it into — the software
+            // depth buffer. Desktop (hardware depth / MRT) is untouched.
+            if (FSO.Common.FSOEnvironment.SoftwareDepth)
+            {
+                var sdParam = effect.Parameters["SoftwareDepth"];
+                var sdPrev = (sdParam != null) && sdParam.GetValueBoolean();
+                if (sdParam != null) sdParam.SetValue(true);
+                FSO.Common.Utils.PPXDepthEngine.RenderPPXDepth(effect, false, AvatarPass);
+                if (sdParam != null) sdParam.SetValue(sdPrev);
+            }
+            else
+            {
+                AvatarPass(false);
             }
 
             gd.RasterizerState = RasterizerState.CullNone;

@@ -185,6 +185,7 @@ namespace FSO.LotView
         public void InvalidateZoom()
         {
             if (Blueprint == null) { return; }
+            HitchProbeMetrics.NoteStaticEvent(); // stutter probe: view change may rebuild static buffers
 
             foreach (var item in Blueprint.Objects){
                 item.OnZoomChanged(State);
@@ -218,6 +219,7 @@ namespace FSO.LotView
         public void InvalidateScroll()
         {
             if (Blueprint == null) { return; }
+            HitchProbeMetrics.NoteStaticEvent(); // stutter probe: view change may rebuild static buffers
             Blueprint.Changes.SetFlag(BlueprintGlobalChanges.SCROLL);
         }
 
@@ -691,6 +693,11 @@ namespace FSO.LotView
             bool useBb = UseBackbuffer && !LotViewDebugHooks.DisableWorldBackbuffer;
             if (useBb && Visible)
             {
+                // SPEC-BETA2 (stencil isolation): explicit frame-boundary reset of the shared PPX
+                // stencil counter — the cleared switch below resets it too; this call keeps the world
+                // frame's stencil session deterministic even if a mid-frame consumer (touch picking,
+                // thumbnails) elevated the counter after the previous frame's draws.
+                PPXDepthEngine.ResetStencil();
                 PPXDepthEngine.SetPPXTarget(null, null, true);
                 InternalDraw(device);
                 device.SetRenderTarget(null);

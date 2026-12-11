@@ -30,11 +30,10 @@ namespace FSO.Common.Utils
             int tw = Math.Max(1, (int)Math.Round(SSAA * GD.Viewport.Width * rScale));
             int th = Math.Max(1, (int)Math.Round(SSAA * GD.Viewport.Height * rScale));
             if (!FSOEnvironment.Enable3D && (FSOEnvironment.SoftwareDepth || FSOEnvironment.UseMRT))
-                // SPEC-BETA2: in the SoftwareDepth path this target is only a depth/stencil carrier — the Android
-                // shared-depth sharer aliases the backbuffer's GL names into it — so it is created with
-                // DiscardContents. The MRT path keeps the real depth attachment and its preserve semantics.
-                BackbufferDepth = CreateRenderTarget(GD, 1, MSAA, SurfaceFormat.Color, tw, th, DepthFormat.None,
-                    FSOEnvironment.UseMRT ? RenderTargetUsage.PreserveContents : RenderTargetUsage.DiscardContents);
+                // SPEC-BETA2: BackbufferDepth stores the packed depth as COLOR content and is re-sampled as `depthMap`
+                // by RenderPPXDepth — it must persist across pass switches (the Android shared-depth sharer only aliases
+                // the GL depth/stencil attachments; the color carrier still owns its content).
+                BackbufferDepth = CreateRenderTarget(GD, 1, MSAA, SurfaceFormat.Color, tw, th, DepthFormat.None);
             var bbUsage = (UseDiscardBackbuffer && !FSOEnvironment.SoftwareDepth && !FSOEnvironment.UseMRT)
                 ? RenderTargetUsage.DiscardContents
                 : RenderTargetUsage.PreserveContents;
@@ -99,6 +98,11 @@ namespace FSO.Common.Utils
 
         public static void SetPPXTarget(RenderTarget2D color, RenderTarget2D depth, bool clear, Color clearColor)
         {
+            // Stutter probe: a cleared switch into an explicit offscreen render target (static
+            // surface, wall cache, thumbnail) starts a full redraw of that buffer — the PPX depth
+            // pass target changes with it. The per-frame cleared switch to the backbuffer
+            // (color == null) is normal frame work and is not counted.
+            if (clear && color != null) HitchProbeMetrics.NoteStaticEvent();
             if (color == null && depth == null && Backbuffer != null) color = Backbuffer;
             ActiveColor = color;
             if (color == Backbuffer && depth == null && BackbufferDepth != null) depth = BackbufferDepth;
@@ -135,6 +139,20 @@ namespace FSO.Common.Utils
             return Backbuffer;
         }
 
+        /// <summary>
+        /// SPEC-BETA2 (stencil isolation): resets the shared PPX stencil counter to its base value (1).
+        /// Called at the world frame boundary so the per-frame element ordering (walls / scroll-blit →
+        /// avatars → objects) always consumes deterministic low values, and a mid-frame consumer
+        /// (touch-object picking, thumbnails) that bumped the counter cannot leak an elevated value
+        /// into the next world frame. NOTE: resetting BETWEEN two draws of the same cleared target
+        /// session is deliberately NOT supported — it would reissue a live value and recreate the
+        /// stale-equal collision the wrap wipe above guards against.
+        /// </summary>
+        public static void ResetStencil()
+        {
+            StencilValue = 1;
+        }
+
         public delegate void RenderPPXProcedureDelegate(bool depthPass);
         public static void RenderPPXDepth(Effect effect, bool forceDepth,
             RenderPPXProcedureDelegate proc)
@@ -161,8 +179,21 @@ namespace FSO.Common.Utils
 
                 gd.DepthStencilState = oldDS;
                 StencilValue++;
-                if (StencilValue > 255) StencilValue = 1;
                 gd.SetRenderTarget(color);
+                if (StencilValue > 255)
+                {
+                    // SPEC-BETA2 (stencil wrap): the counter wrapped back to 1 while pixels from an
+                    // earlier element in this same target session still hold that value in the
+                    // persistent stencil attachment (big static rebuilds — wall cache + object groups —
+                    // can exceed 255 PPX calls between two clears). A later EQUAL pass at the repeated
+                    // value would then also write packed depth at the stale pixels, smearing one
+                    // element's depth across unrelated geometry — visible as wall/terrain artifacts on
+                    // the Android shared-depth pairs. Stencil content is never read across
+                    // RenderPPXDepth calls (each call rewrites its own value before the equal pass),
+                    // so wiping the stencil at the wrap is lossless.
+                    StencilValue = 1;
+                    gd.Clear(ClearOptions.Stencil, Color.White, 1f, 0);
+                }
                 effect.Parameters["depthOutMode"].SetValue(false);
             }
             else if (!FSOEnvironment.UseMRT && depth != null)

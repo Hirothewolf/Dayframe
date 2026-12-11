@@ -181,17 +181,10 @@ namespace FSO.LotView.Utils
 
                 if (NumBuffers == 2) width = height = 1024; //special case, thumb only. 
                 var depthformat = FSOEnvironment.SoftwareDepth ? DepthFormat.Depth24Stencil8 : DepthFormat.Depth24; //stencil is used for software depth
-                // SPEC-BETA2: in the SoftwareDepth path the depth carriers (static/thumb depth) never own their
-                // contents — the Android shared-depth sharer aliases the color buffer's GL depth/stencil names into
-                // them — so they are created with DiscardContents instead of PreserveContents.
-                var usage = (i == BUFFER_OBJID || i == BUFFER_LOTTHUMB
-                    || (FSOEnvironment.SoftwareDepth && (i == BUFFER_STATIC_DEPTH || i == BUFFER_THUMB_DEPTH)))
-                    ? RenderTargetUsage.DiscardContents
-                    : RenderTargetUsage.PreserveContents;
                 Buffers.Add(
                     PPXDepthEngine.CreateRenderTarget(Device, 1, 0, SurfaceFormats[i], width, height,
                     (AlwaysDS[i] || (!FSOEnvironment.UseMRT && !FSOEnvironment.SoftwareDepth)) ? depthformat : DepthFormat.None,
-                    usage)
+                    (i == BUFFER_OBJID || i == BUFFER_LOTTHUMB) ? RenderTargetUsage.DiscardContents : RenderTargetUsage.PreserveContents)
                 );
             }
         }
@@ -775,6 +768,20 @@ namespace FSO.LotView.Utils
             effect.pixelTexture = group.Pixel;
             if (group.Depth != null) effect.depthTexture = group.Depth;
             if (group.Mask != null) effect.maskTexture = group.Mask;
+            else if (FSOEnvironment.SoftwareDepth && group.Pixel != null
+                && (group.Technique == WorldBatchTechniques.drawZWall
+                    || group.Technique == WorldBatchTechniques.drawZWallDepthChannel))
+            {
+                // SPEC-BETA2 (W4 wall-edge artifact): wall groups can reach the draw with Mask == null —
+                // continuation pieces cloned via WallComponent.CopySprite, or sprites whose wall style exposes
+                // no mask SPR for the current zoom. The effect keeps the maskTexture bound by the previous
+                // group in that case, so the wall cutout shader would sample a stale mask from an unrelated
+                // wall. Fall back to the group's own pixel texture, the exact semantics GetWallSprite already
+                // uses for style-less walls (if (mask == null) mask = sprite). Gated on SoftwareDepth: the
+                // validated desktop (DirectX/MRT) path stays bit-for-bit identical, and the OBJID picking pass
+                // (drawZSpriteOBJID, shared by walls and objects) keeps its existing binding.
+                effect.maskTexture = group.Pixel;
+            }
 
             effect.SetTechnique(group.Technique);
             EffectPassCollection passes = effect.CurrentTechnique.Passes;
@@ -948,6 +955,22 @@ namespace FSO.LotView.Utils
             }
         }
 
+        /// <summary>
+        /// Clears this batch's provider->texture memo. Called from World.InvalidateZoom/InvalidateRotation
+        /// during live gameplay, so it runs on arbitrary frames.
+        /// SPEC-BETA2 (FIX-C) ownership decision — the batch does NOT own these textures, and therefore
+        /// never disposes them, neither here nor in Dispose(): every Texture2D in _TextureCache is created
+        /// and cached by its ITextureProvider implementation, and the same instance can be handed out to
+        /// other consumers (UI icon caches, other world batches, thumbnails). SPRFrame keeps a STRONG
+        /// PixelCache field and returns it unconditionally once created — disposing from here would poison
+        /// that provider cache with a dead texture for the next consumer. SPR2Frame keeps a WeakReference
+        /// to a CachableTexture2D (guarded by IsDisposed/BeingDisposed, so it can recover, but recovery is
+        /// still a glitch window). The provider textures' lifecycle is owned by the providers themselves
+        /// plus TimedReferenceController (CachableTexture2D finalizers keepAlive/defer-dispose on the game
+        /// thread); TimedReferenceController.Clear() — already called at every lot teardown — is the
+        /// designed bulk release point for texture memory at transitions. This method therefore only drops
+        /// the memo entries; the GPU resources stay with their providers.
+        /// </summary>
         public void ClearTextureCache()
         {
             lock (_TextureCache)
@@ -969,6 +992,9 @@ namespace FSO.LotView.Utils
             {
                 buf.Dispose();
             }
+            // SPEC-BETA2 (FIX-C): provider textures from _TextureCache are intentionally NOT disposed
+            // here — they are owned by their ITextureProvider caches, not by this batch (see the
+            // ownership analysis on ClearTextureCache).
         }
     }
 

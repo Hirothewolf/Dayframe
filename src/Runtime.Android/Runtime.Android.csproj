@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net9.0-android</TargetFramework>
-    <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion>23.0</SupportedOSPlatformVersion>
     <OutputType>Exe</OutputType>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -9,7 +9,7 @@
     <RootNamespace>RuntimeLab.AndroidHost</RootNamespace>
     <ApplicationId>org.dayframe.lsr</ApplicationId>
     <ApplicationVersion Condition="'$(ApplicationVersion)' == ''">1</ApplicationVersion>
-    <ApplicationDisplayVersion Condition="'$(ApplicationDisplayVersion)' == ''">0.1.0-beta.1</ApplicationDisplayVersion>
+    <ApplicationDisplayVersion Condition="'$(ApplicationDisplayVersion)' == ''">0.1.0-beta.2</ApplicationDisplayVersion>
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">android-arm64</RuntimeIdentifier>
     <RuntimeIdentifiers>$(RuntimeIdentifier)</RuntimeIdentifiers>
     <AndroidPackageFormat>apk</AndroidPackageFormat>

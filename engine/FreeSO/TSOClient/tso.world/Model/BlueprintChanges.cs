@@ -96,6 +96,16 @@ namespace FSO.LotView
                 }
                 if ((Dirty & BlueprintGlobalChanges.SCROLL) > 0)
                 {
+                    // SPEC-BETA2 (FIX-B): during an active one-finger pan (state.SuppressStaticRebuild) the
+                    // drag must not rebuild the static surface mid-gesture — drawing keeps using the current
+                    // StaticSurface (the ScrollBuffer padding covers the gesture) and the touch layer requests
+                    // exactly one rebuild when the drag ends, via WorldState.RequestStaticRebuildOnRelease.
+                    // SPEC-BETA2 (FIX-B ajuste, "piso quebra"): the deferral is LIMITED to the padded range —
+                    // once the pan leaves ContainsViewport the scroll buffer can no longer supply the floor
+                    // (the lot showed a hole past ~BUFFER_PADDING px of drag), so the out-of-range scroll
+                    // dirties the surface exactly once even while suppressed, and WorldStatic.PreDraw lets
+                    // that single rebuild through. Short/in-range pans keep the original defer-once-on-release
+                    // behavior.
                     var pxOffset = -state.WorldSpace.GetScreenOffset();
                     if (StaticSurface == null || !StaticSurface.ContainsViewport(pxOffset, state))
                     {

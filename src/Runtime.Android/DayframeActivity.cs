@@ -21,6 +21,9 @@ namespace RuntimeLab.AndroidHost;
     AlwaysRetainTaskState = true,
     LaunchMode = LaunchMode.SingleInstance,
     ScreenOrientation = ScreenOrientation.SensorLandscape,
+    // SPEC-BETA2 (U2): the soft keyboard must never pan, scroll or resize the window — the game renders into a
+    // full-screen SurfaceView and any layout adjustment pushes it off-screen or forces a surface re-layout.
+    WindowSoftInputMode = SoftInput.AdjustNothing,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden | ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.UiMode | ConfigChanges.Density)]
 public sealed class DayframeActivity : AndroidGameActivity
 {
@@ -51,6 +54,10 @@ public sealed class DayframeActivity : AndroidGameActivity
         base.OnCreate(savedInstanceState);
 
         Window?.AddFlags(WindowManagerFlags.Fullscreen | WindowManagerFlags.KeepScreenOn);
+        // SPEC-BETA2 (U2): reinforce the manifest-level WindowSoftInputMode at runtime — the keyboard must
+        // never displace or resize the game's SurfaceView (AdjustNothing); this explicit call guards against
+        // any platform/runtime override of the window's soft input mode.
+        Window?.SetSoftInputMode(SoftInput.AdjustNothing);
         if (OperatingSystem.IsAndroidVersionAtLeast(28) && Window?.Attributes != null)
         {
             Window.Attributes.LayoutInDisplayCutoutMode = LayoutInDisplayCutoutMode.ShortEdges;
@@ -211,17 +218,41 @@ public sealed class DayframeActivity : AndroidGameActivity
     /// handling exits the activity, which is the existing behaviour.
     /// </summary>
     /// <remarks>
-    /// OnBackPressed is the back path for the whole supported range (minSdk 26); the API-33 deprecation only applies
-    /// to the newer OnBackPressedDispatcher, which this app does not adopt.
+    /// Back routing architecture: the MonoGame game view consumes raw KEYCODE_BACK before the activity's key
+    /// fallback runs, so <see cref="DispatchKeyEvent"/> (Up action only) is the active hook on device. This
+    /// <see cref="OnBackPressed"/> override remains the legacy fallback (API &lt; 33 devices, minSdk 23, and any
+    /// path where back is routed through the activity lifecycle). Predictive Back is intentionally not adopted:
+    /// AndroidManifest.xml has no android:enableOnBackInvokedCallback opt-in, so on API 33+ the
+    /// OnBackInvokedDispatcher never invokes callbacks registered by this app. The practical result is that
+    /// every supported release (API 23–32 and 33+) delivers Back through the legacy key-event route
+    /// (<see cref="DispatchKeyEvent"/>, with this override as the activity-lifecycle fallback).
     /// </remarks>
-#pragma warning disable CA1422 // OnBackPressed remains the active back path below API 33, which the app supports.
+#pragma warning disable CA1422 // OnBackPressed remains a supported legacy back fallback below API 33 (minSdk 23).
     public override void OnBackPressed()
     {
-        if (game != null && game.HandleAndroidBack())
+        if (HandleBackKey())
             return;
         base.OnBackPressed();
     }
 #pragma warning restore CA1422
+
+    /// <summary>Shared Back handling: the game consumes first, otherwise the platform default exits.</summary>
+    private bool HandleBackKey()
+    {
+        return game != null && game.HandleAndroidBack();
+    }
+
+    // SPEC-BETA2 (F1/F2): the MonoGame game view consumes raw KEYCODE_BACK before the activity key fallback
+    // runs, so the game's Back routing is hooked at the window-callback dispatch stage instead.
+    public override bool DispatchKeyEvent(KeyEvent? e)
+    {
+        if (e?.KeyCode == Keycode.Back && e.Action == KeyEventActions.Up)
+        {
+            var consumed = HandleBackKey();
+            if (consumed) return true;
+        }
+        return base.DispatchKeyEvent(e);
+    }
 
     protected override void OnResume()
     {
@@ -277,6 +308,20 @@ public sealed class DayframeActivity : AndroidGameActivity
             {
                 Window.InsetsController.SystemBarsBehavior = (int)WindowInsetsControllerBehavior.ShowTransientBarsBySwipe;
                 Window.InsetsController.Hide(WindowInsets.Type.SystemBars());
+            }
+            else if (Window?.DecorView != null)
+            {
+                // SPEC-BETA2 (API 23 compat floor): pre-API 30 immersive mode via the legacy system-ui visibility
+                // flags. .NET Android exposes them through the View.SystemUiFlags property (the SystemUiVisibility
+                // property is additionally marked CS0618-obsolete by the binding for an incorrect enumeration
+                // type, so SystemUiFlags is the member used here). The flags are deprecated in API 30 — the
+                // scoped pragma below suppresses CA1422 for this branch only, which never executes on API 30+;
+                // those devices take the WindowInsetsController path above.
+#pragma warning disable CA1422 // View.SystemUiFlags is deprecated in API 30; this branch only runs on API 23–29.
+                Window.DecorView.SystemUiFlags =
+                    SystemUiFlags.ImmersiveSticky | SystemUiFlags.HideNavigation | SystemUiFlags.Fullscreen |
+                    SystemUiFlags.LayoutStable | SystemUiFlags.LayoutHideNavigation | SystemUiFlags.LayoutFullscreen;
+#pragma warning restore CA1422
             }
         }
         catch

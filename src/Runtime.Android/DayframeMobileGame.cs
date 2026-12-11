@@ -91,6 +91,30 @@ internal sealed class DayframeMobileGame : SimitoneGame, IDayframeAndroidHostGam
     private long perfWorstIntervalTicks;
     private long perfLastDrawEnd;
 
+    // SPEC-BETA2 stutter diagnostics (instrumentation only): frametime distribution per window,
+    // plus one DayframeHitch line per frame over the hitch threshold with cause attribution.
+    // Ring buffer is preallocated and written with a circular index — no per-frame allocations.
+    private const int FrameTimeRingCapacity = 512;
+    // Adaptive hitch threshold: 1.5x the vsync frame budget in use, floored at 33.34 ms so a
+    // 60 Hz vsync keeps the spec's ~33 ms semantics (16.67 * 1.5 = 25.0 stays below the floor).
+    // The budget comes from FSOEnvironment.RefreshRate — the same source the engine already uses
+    // for stream digest budgeting (AssetStreaming), kept in sync with settings.TargetRefreshRate
+    // at boot and with the DEBUG loop override. hitch100 stays fixed at 100 ms.
+    private const double HitchThresholdFloorMs = 33.34;
+    private const double HitchSevereMs = 100.0;
+    private double hitchThresholdMs = HitchThresholdFloorMs;
+    private readonly long[] frameTimeRing = new long[FrameTimeRingCapacity];
+    private readonly long[] frameTimeSortScratch = new long[FrameTimeRingCapacity];
+    private int frameTimeHead;
+    private int frameTimeCount;
+    private int windowHitch33;
+    private int windowHitch100;
+    private long perfFrameUpdateTicks;
+    private long perfFrameDrawTicks;
+    private int lastGCCount0;
+    private int lastGCCount1;
+    private int lastGCCount2;
+
     public static float ComputeMobileDpiScale(int screenWidthPx, int screenHeightPx)
     {
         int lw = Math.Max(1, Math.Max(screenWidthPx, screenHeightPx));
@@ -121,6 +145,9 @@ internal sealed class DayframeMobileGame : SimitoneGame, IDayframeAndroidHostGam
 
         FSOEnvironment.GameThread = Thread.CurrentThread;
         FSO.Common.Utils.GameThread.Game = Thread.CurrentThread;
+        // SPEC-BETA2 stutter probe: arm the hitch instrumentation counters before any world content can
+        // load. Android host only — desktop builds never set this, so every probe stays a no-op there.
+        FSO.Common.Utils.HitchProbeMetrics.Enabled = true;
         FSOEnvironment.ContentDir = contentDir.Replace('\\', '/').TrimEnd('/') + "/";
         FSOEnvironment.GFXContentDir = oglContentDir.Replace('\\', '/').TrimEnd('/') + "/";
         FSOEnvironment.UserDir = userDataDir.Replace('\\', '/').TrimEnd('/') + "/";
@@ -342,6 +369,7 @@ internal sealed class DayframeMobileGame : SimitoneGame, IDayframeAndroidHostGam
         uptime.Stop();
         lotUptime.Stop();
         report.LifecyclePauses++;
+        perfLastDrawEnd = 0; // stutter probe: never measure the pause gap as a frame interval
         FinalizeReportState();
         WriteReportCheckpoint();
     }
@@ -354,6 +382,7 @@ internal sealed class DayframeMobileGame : SimitoneGame, IDayframeAndroidHostGam
         report.LifecycleResumes++;
         if (report.LifecyclePauses > 0)
             report.PauseResumeVerified = true;
+        perfLastDrawEnd = 0; // stutter probe: never measure the resume gap as a frame interval
         ResetElapsedTime();
         UIDebugOverlay.ResetFrameTiming();
         FinalizeReportState();
@@ -363,7 +392,11 @@ internal sealed class DayframeMobileGame : SimitoneGame, IDayframeAndroidHostGam
     /// <summary>
     /// SPEC-BETA2: Android Back button routing.
     /// Error screen: not consumed — the activity's default handling exits (existing behaviour).
-    /// Open popup dialog: the topmost one is closed (a travel transition curtain is never cancelled by Back).
+    /// Open popup dialog: a lot VM blocking dialog is resolved with a cancel response so the VM unblocks
+    /// (F1); the CAS confirmation is cancelled like its "No" button (F2); any other topmost dialog is closed
+    /// (a travel transition curtain is never cancelled by Back).
+    /// Travel transition: consumed — the screen is switching and Back must not finish the app.
+    /// CAS: Back is always consumed; it goes to the previous CAS level instead of exiting the app (F2).
     /// Gameplay: the lot is paused/resumed through the existing speed control (there is no dedicated pause-menu
     /// widget); a blocked VM (mid-transition) is consumed without state change.
     /// </summary>
@@ -374,11 +407,43 @@ internal sealed class DayframeMobileGame : SimitoneGame, IDayframeAndroidHostGam
         var screens = GameFacade.Screens;
         if (screens != null && screens.HasOpenDialog && !UITravelTransition.Active)
         {
+            // SPEC-BETA2 (F2): cancel the CAS confirmation through the same path as its "No" button (close the
+            // dialog UI and clear the reference). Without this check the generic CloseTopDialog fallback below
+            // would remove the dialog UI but leave ConfirmDialog non-null, and a later Back in CAS would run
+            // ClearFamily() directly (family data loss).
+            if (screens.CurrentUIScreen is TS1CASScreen casConfirm
+                && casConfirm.TryCancelConfirmDialogFromBack(screens.IsTopDialog))
+            {
+                return true;
+            }
+            // SPEC-BETA2 (F1): resolve a VM blocking dialog through its response path instead of only removing
+            // its UI — otherwise the VM stays blocked forever and the simulation soft-locks.
+            if (screens.CurrentUIScreen is TS1GameScreen lotScreen
+                && lotScreen.LotControl != null
+                && lotScreen.LotControl.TryCancelBlockingDialog(screens.IsTopDialog))
+            {
+                return true;
+            }
             screens.CloseTopDialog();
             return true;
         }
 
-        if (GameFacade.Screens?.CurrentUIScreen is TS1GameScreen ts1)
+        // SPEC-BETA2 (F2): a travel transition is in control — consume the press so Back never finishes the app
+        // mid-transition (the curtain is not cancellable by design).
+        if (UITravelTransition.Active)
+        {
+            return true;
+        }
+
+        // SPEC-BETA2 (F2): Back inside CAS is always consumed; TryGoBack() itself is a no-op while the screen is
+        // exiting (Dead), so Back can never finish the app inside CAS or during a travel transition.
+        if (screens?.CurrentUIScreen is TS1CASScreen casScreen)
+        {
+            casScreen.TryGoBack();
+            return true;
+        }
+
+        if (screens?.CurrentUIScreen is TS1GameScreen ts1)
         {
             ts1.TogglePauseForBackButton();
             return true;
@@ -672,6 +737,7 @@ internal sealed class DayframeMobileGame : SimitoneGame, IDayframeAndroidHostGam
         {
             var updateTicks = Stopwatch.GetTimestamp() - perfUpdateStart;
             perfUpdateTicks += updateTicks;
+            perfFrameUpdateTicks += updateTicks; // stutter probe: this frame's update cost
             perfUpdateCount++;
 #if DEBUG
             debugBridge?.ProcessUpdate(gameTime, updateTicks * 1000.0 / Stopwatch.Frequency, report.SimulationErrorCount);
@@ -812,6 +878,7 @@ internal sealed class DayframeMobileGame : SimitoneGame, IDayframeAndroidHostGam
 
         var drawTicks = Stopwatch.GetTimestamp() - perfDrawStart;
         perfDrawTicks += drawTicks;
+        perfFrameDrawTicks = drawTicks; // stutter probe: this frame's draw cost
         perfDrawCount++;
         UIDebugOverlay.RecordGpuMetrics(
             GraphicsDevice.Metrics.DrawCount,
@@ -833,12 +900,51 @@ internal sealed class DayframeMobileGame : SimitoneGame, IDayframeAndroidHostGam
     private void ReportPerfIfDue()
     {
         var now = Stopwatch.GetTimestamp();
+        long interval = 0;
         if (perfLastDrawEnd != 0)
         {
-            var interval = now - perfLastDrawEnd;
+            interval = now - perfLastDrawEnd;
             if (interval > perfWorstIntervalTicks) perfWorstIntervalTicks = interval;
         }
         perfLastDrawEnd = now;
+
+        // Adaptive hitch threshold for this frame (see field docs). Recomputed per frame — one
+        // integer read plus one double divide — because FSOEnvironment.RefreshRate can change at
+        // runtime through the DEBUG loop override. At the device's 30 Hz vsync this yields 50.0 ms.
+        hitchThresholdMs = Math.Max(HitchThresholdFloorMs, (1000.0 / Math.Max(1, FSOEnvironment.RefreshRate)) * 1.5);
+
+        // Stutter probe: GC.CollectionCount reads are cheap icalls; GetTotalMemory is never sampled here.
+        var gc0 = GC.CollectionCount(0);
+        var gc1 = GC.CollectionCount(1);
+        var gc2 = GC.CollectionCount(2);
+
+        if (interval != 0)
+        {
+            var frameMs = interval * (1000.0 / Stopwatch.Frequency);
+            frameTimeRing[frameTimeHead] = interval;
+            frameTimeHead = (frameTimeHead + 1) % FrameTimeRingCapacity;
+            if (frameTimeCount < FrameTimeRingCapacity) frameTimeCount++;
+
+            if (frameMs > hitchThresholdMs)
+            {
+                windowHitch33++;
+                if (frameMs > HitchSevereMs) windowHitch100++;
+                // One line per hitched frame; texture counters are read+reset so the line
+                // reports the synchronous decode/upload work accumulated since the last hitch.
+                EmitHitchLine(frameMs,
+                    gc0 - lastGCCount0, gc1 - lastGCCount1, gc2 - lastGCCount2,
+                    FSO.Common.Utils.HitchProbeMetrics.TakeTextureOps(), FSO.Common.Utils.HitchProbeMetrics.TakeTextureTicks(),
+                    FSO.Common.Utils.HitchProbeMetrics.StaticEventsThisFrame > 0);
+            }
+        }
+        lastGCCount0 = gc0;
+        lastGCCount1 = gc1;
+        lastGCCount2 = gc2;
+
+        // Frame boundary: the interval above spans this frame's Update(s) plus Draw, so the
+        // per-frame probes are closed out here, after the hitch evaluation.
+        FSO.Common.Utils.HitchProbeMetrics.ResetStaticEvents();
+        perfFrameUpdateTicks = 0;
 
         var elapsed = (now - perfWindowStart) / (double)Stopwatch.Frequency;
         if (elapsed < PerfWindowSeconds) return;
@@ -847,9 +953,35 @@ internal sealed class DayframeMobileGame : SimitoneGame, IDayframeAndroidHostGam
         var ts1 = GameFacade.Screens?.CurrentUIScreen as TS1GameScreen;
         var vm = ts1?.vm;
         var pp = GraphicsDevice.PresentationParameters;
+
+        // Percentiles of the window's frametime distribution: copy the valid ring region into the
+        // preallocated scratch and sort it — an every-2s cost, off the per-frame hot path.
+        double p50Ms = 0, p95Ms = 0, p99Ms = 0, maxMs = 0;
+        var count = frameTimeCount;
+        if (count > 0)
+        {
+            if (count >= FrameTimeRingCapacity)
+            {
+                Array.Copy(frameTimeRing, frameTimeHead, frameTimeSortScratch, 0, FrameTimeRingCapacity - frameTimeHead);
+                Array.Copy(frameTimeRing, 0, frameTimeSortScratch, FrameTimeRingCapacity - frameTimeHead, frameTimeHead);
+                count = FrameTimeRingCapacity;
+            }
+            else
+            {
+                Array.Copy(frameTimeRing, frameTimeSortScratch, count);
+            }
+            Array.Sort(frameTimeSortScratch, 0, count);
+            p50Ms = frameTimeSortScratch[PercentileIndex(50, count)] * toMs;
+            p95Ms = frameTimeSortScratch[PercentileIndex(95, count)] * toMs;
+            p99Ms = frameTimeSortScratch[PercentileIndex(99, count)] * toMs;
+            maxMs = frameTimeSortScratch[count - 1] * toMs;
+        }
+
+        // hitch33 counts frames above the adaptive hitch threshold (hitch_thr) — the field name is
+        // kept for log-format stability; hitch100 remains the fixed 100 ms severe count.
         var msg = string.Format(
             CultureInfo.InvariantCulture,
-            "fps={0:F1} ups={1:F1} update_avg_ms={2:F2} draw_avg_ms={3:F2} worst_frame_ms={4:F1} lot={5} speed={6} res={7}x{8}",
+            "fps={0:F1} ups={1:F1} update_avg_ms={2:F2} draw_avg_ms={3:F2} worst_frame_ms={4:F1} lot={5} speed={6} res={7}x{8} p50={9:F1} p95={10:F1} p99={11:F1} max={12:F1} hitch33={13} hitch100={14} hitch_thr={15:F1}",
             perfDrawCount / elapsed,
             perfUpdateCount / elapsed,
             perfUpdateCount > 0 ? perfUpdateTicks * toMs / perfUpdateCount : 0,
@@ -858,12 +990,58 @@ internal sealed class DayframeMobileGame : SimitoneGame, IDayframeAndroidHostGam
             vm != null,
             vm != null ? vm.SpeedMultiplier : -2,
             pp.BackBufferWidth,
-            pp.BackBufferHeight);
+            pp.BackBufferHeight,
+            p50Ms,
+            p95Ms,
+            p99Ms,
+            maxMs,
+            windowHitch33,
+            windowHitch100,
+            hitchThresholdMs);
         Android.Util.Log.Info("DayframePerf", msg);
 
         perfWindowStart = now;
         perfUpdateTicks = perfDrawTicks = perfWorstIntervalTicks = 0;
         perfUpdateCount = perfDrawCount = 0;
+        windowHitch33 = windowHitch100 = 0;
+        frameTimeHead = frameTimeCount = 0;
+        // Window reset also drops any texture work accumulated since the last hitch, keeping
+        // successive window reads independent.
+        FSO.Common.Utils.HitchProbeMetrics.TakeTextureOps();
+        FSO.Common.Utils.HitchProbeMetrics.TakeTextureTicks();
+    }
+
+    /// <summary>Nearest-rank percentile index (0-based) of a sorted sample set.</summary>
+    private static int PercentileIndex(int percentile, int count)
+    {
+        return Math.Min(count - 1, Math.Max(0, (int)Math.Ceiling(percentile / 100.0 * count) - 1));
+    }
+
+    /// <summary>
+    /// SPEC-BETA2 stutter diagnostics: emits ONE DayframeHitch line for a frame whose interval
+    /// exceeded the hitch threshold, attributing it to garbage collection, synchronous texture
+    /// decode/upload, static-layer rebuild, and the update/draw split of the frame itself.
+    /// </summary>
+    private void EmitHitchLine(double frameMs, int gc0, int gc1, int gc2, long textureOps, long textureTicks, bool staticRebuilt)
+    {
+        var ts1 = GameFacade.Screens?.CurrentUIScreen as TS1GameScreen;
+        var vm = ts1?.vm;
+        double toMs = 1000.0 / Stopwatch.Frequency;
+        var msg = string.Format(
+            CultureInfo.InvariantCulture,
+            "dt={0:F1}ms gc0=+{1} gc1=+{2} gc2=+{3} upload_ms={4:F1} uploads={5} static={6} update_ms={7:F1} draw_ms={8:F1} speed={9} lot={10}",
+            frameMs,
+            gc0,
+            gc1,
+            gc2,
+            textureTicks * toMs,
+            textureOps,
+            staticRebuilt ? 1 : 0,
+            perfFrameUpdateTicks * toMs,
+            perfFrameDrawTicks * toMs,
+            vm != null ? vm.SpeedMultiplier : -2,
+            vm != null ? 1 : 0);
+        Android.Util.Log.Info("DayframeHitch", msg);
     }
 
     private void UpdateFailureScreenInput()

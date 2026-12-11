@@ -407,6 +407,15 @@ namespace FSO.Client.UI
             RemoveDialog(Dialogs[Dialogs.Count - 1]);
             return true;
         }
+        /// <summary>
+        /// SPEC-BETA2 (F1): true when the given dialog is the most recently opened one. Used by the Android Back
+        /// routing to decide whether a blocking VM dialog can be resolved in place or the topmost popup must be
+        /// closed first.
+        /// </summary>
+        public bool IsTopDialog(UIElement dialog)
+        {
+            return Dialogs.Count > 0 && Dialogs[Dialogs.Count - 1].Dialog == dialog;
+        }
         public void AddDialog(DialogReference dialog)
         {
             //dialogContainer.Add(dialog.Dialog);

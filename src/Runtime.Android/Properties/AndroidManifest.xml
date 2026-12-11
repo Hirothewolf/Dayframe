@@ -2,7 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
           package="org.dayframe.lsr"
           android:installLocation="auto">
-  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+  <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="35" />
+  <!-- SPEC-BETA2 §7 (API 23 compat floor): the GLES requirement deliberately stays at 2.0. The default host
+       path runs SoftwareDepth=true with GLVer=2 (GLES 2.0); the GLES 3 route (hw_depth) is an experimental
+       opt-in only. Every device that advertises GLES 3.x also satisfies the 2.0 requirement, so keeping
+       0x00020000 imposes no additional hardware filter while allowing the full API 23+ device range. -->
   <uses-feature android:glEsVersion="0x00020000" android:required="true" />
   <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
   <application android:allowBackup="true"

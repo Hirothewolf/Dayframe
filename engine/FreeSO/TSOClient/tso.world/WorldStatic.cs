@@ -53,9 +53,29 @@ namespace FSO.LotView
         {
             var changes = state.Changes;
             if (changes.DrawImmediate) return;
+            // SPEC-BETA2 (FIX-B): while a one-finger pan suppresses rebuilds (state.SuppressStaticRebuild),
+            // keep feeding the current surface to changes — the draw path uses it this frame — but return
+            // before any rebuild. A StaticSurfaceDirty set during the drag (lighting/object changes) stays
+            // pending and is consumed by the first PreDraw after the touch layer clears the flag, so the
+            // lot redraws exactly once on release instead of thrashing on every drag frame.
+            // SPEC-BETA2 (FIX-B ajuste, "piso quebra"): the suppression only holds while the current surface
+            // still COVERS the viewport. Once the pan leaves the padded range the buffer can no longer be
+            // drawn from (the floor would show a hole), so fall through and let the out-of-range scroll (which
+            // BlueprintChanges.PreDraw dirtied despite the suppression) rebuild the surface exactly once —
+            // afterwards the viewport is in range again and suppression resumes.
+            if (state.SuppressStaticRebuild)
+            {
+                var pxOffsetSup = -state.WorldSpace.GetScreenOffset();
+                if (StaticSurface != null && StaticSurface.ContainsViewport(pxOffsetSup, state))
+                {
+                    changes.StaticSurface = StaticSurface;
+                    return;
+                }
+            }
             if (changes.StaticSurfaceDirty)
             {
                 LotViewDebugHooks.StaticSurfaceRebuilds++;
+                HitchProbeMetrics.NoteStaticEvent(); // stutter probe: static buffer redraw this frame
                 var pxOffset = -state.WorldSpace.GetScreenOffset();
                 bool viewChanged = StaticSurface == null
                     || LastZoom != state.Zoom

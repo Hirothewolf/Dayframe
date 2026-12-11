@@ -383,6 +383,7 @@ namespace FSO.LotView.Platform
 
         public void RecacheWalls(GraphicsDevice gd, WorldState state, bool cutawayOnly)
         {
+            HitchProbeMetrics.NoteStaticEvent(); // stutter probe: wall cache redraw this frame
             //in 2d, if we have 3d wall shadows enabled we also have to update the 3d wall geometry
             bp.WCRC?.Generate(gd, state, cutawayOnly);
 

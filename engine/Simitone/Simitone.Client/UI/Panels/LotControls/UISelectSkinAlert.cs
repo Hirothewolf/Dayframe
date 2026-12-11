@@ -40,6 +40,15 @@ namespace Simitone.Client.UI.Panels.LotControls
 
         public event Action<short> OnResult;
 
+        /// <summary>
+        /// SPEC-BETA2 (F1): programmatic Cancel (Android Back) — same result path as the Cancel button,
+        /// including the close animation handled by the alert.
+        /// </summary>
+        public void CancelFromBack()
+        {
+            NPanel?.CancelSelection();
+        }
+
         public UISelectSkinAlert(VMAvatar target, string type, VM vm)
         {
             var pet = type == "cat" || type == "dog";
@@ -90,6 +99,15 @@ namespace Simitone.Client.UI.Panels.LotControls
         public string CollectionType = "b";
 
         public event Action<short> OnResult;
+
+        /// <summary>
+        /// SPEC-BETA2 (F1): programmatic Cancel (Android Back) — fires the same result as the Cancel button.
+        /// </summary>
+        public void CancelSelection()
+        {
+            OnResult?.Invoke(-1);
+        }
+
         public UIBigButton OKButton;
         public UIBigButton CancelButton;
 

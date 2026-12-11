@@ -1063,6 +1063,12 @@ namespace FSO.LotView.Components
             spr.DestRect = _Sprite.DestRect;
             spr.SrcRect = _Sprite.SrcRect;
             spr.Pixel = _Sprite.Pixel;
+            // SPEC-BETA2 (W4 wall-edge artifact): CopySprite previously dropped the wall cutout mask —
+            // NewSprite/Repurpose leaves Mask null, so this continuation piece reached RenderDrawGroup with
+            // Mask == null and its group inherited the maskTexture still bound from the previous draw group
+            // (stale mask on the continuation wall). Copy the source sprite's mask so the continuation binds
+            // its own cutout. Gated on SoftwareDepth so the validated desktop (DirectX/MRT) path is untouched.
+            if (FSO.Common.FSOEnvironment.SoftwareDepth) spr.Mask = _Sprite.Mask;
             spr.Depth = _Sprite.Depth;
             spr.Room = _Sprite.Room;
             spr.Floor = _Sprite.Floor;

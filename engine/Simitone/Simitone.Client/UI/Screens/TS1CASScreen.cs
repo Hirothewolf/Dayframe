@@ -657,6 +657,33 @@ namespace Simitone.Client.UI.Screens
             SetMode((UICASMode)(((int)Mode) - 1));
         }
 
+        /// <summary>
+        /// SPEC-BETA2 §2.2 (F2): Android Back inside CAS moves to the previous CAS level (same path as the
+        /// on-screen back button) instead of letting the platform finish the app. Returns false while the
+        /// screen is exiting (Dead — travel transition in control), so the caller consumes the press instead.
+        /// </summary>
+        public bool TryGoBack()
+        {
+            if (Dead) return false;
+            GoBack(null);
+            return true;
+        }
+
+        /// <summary>
+        /// SPEC-BETA2 (F2): Android Back cancels the CAS confirmation dialog through the same path as its
+        /// "No" button — closes the dialog UI and clears the reference — without saving or deleting the family.
+        /// Returns false when no confirmation is open, or it is not the topmost open dialog, so the caller can
+        /// fall back to closing the topmost popup normally.
+        /// </summary>
+        public bool TryCancelConfirmDialogFromBack(Func<UIElement, bool> isTopDialog)
+        {
+            if (ConfirmDialog == null) return false;
+            if (isTopDialog != null && !isTopDialog(ConfirmDialog)) return false;
+            ConfirmDialog.Close();
+            ConfirmDialog = null;
+            return true;
+        }
+
         private void GoBack(UIElement button)
         {
             if (Mode == UICASMode.FamilyEdit)
@@ -687,6 +714,13 @@ namespace Simitone.Client.UI.Screens
         {
             // DF-UI-07 C7: drop focus when leaving a CAS screen so off-screen textboxes do not keep capturing keys.
             GameFacade.Screens?.inputManager?.SetFocus(null);
+            // SPEC-BETA2 (FIX-A trava): reset the flag on EVERY mode change — including the
+            // ToNeighborhood return below, whose travel window stops running Update — so immediate
+            // rendering never leaks to FamilySelect/FamilyEdit or out of the CAS world. Update keeps the
+            // flag false in every mode since the QA v10015 static-path test retired the SimEdit arming
+            // (the room fix made the wheel visible over the static surface; see the comment in Update),
+            // and CleanupLastWorld clears it before the world dies.
+            if (mode != UICASMode.SimEdit && World != null) World.State.ForceImmediate = false;
             if (mode == UICASMode.ToNeighborhood)
             {
                 //todo: animate into this
@@ -781,7 +815,21 @@ namespace Simitone.Client.UI.Screens
                 //FamilySimInterp = FamilySimInterp;
             }
 
-            if (World.State.PreciseZoom != 1) World.State.PreciseZoom = World.State.PreciseZoom;
+            // SPEC-BETA2 (P1): this used to be a PreciseZoom self-assignment, which re-ran the setter
+            // every frame. That setter calls InvalidatePreciseZoom, flagging BlueprintGlobalChanges.PRECISE_ZOOM
+            // (DrawImmediate=true), which permanently disabled the CAS static surface and forced a full
+            // world redraw each frame (~6fps, ~155ms draw). The silent path updates the zoom value and
+            // invalidates only the camera, keeping the static surface alive.
+            if (World.State.PreciseZoom != 1) World.State.SilentPreciseZoom = World.State.PreciseZoom;
+            // P0 (SPEC-BETA2 FIX-A) — RETIRED by the QA v10015 static-path test: with the CAS room now lit
+            // (room/lightRoom fix; the wheel used to render over a black ambient and "vanish"), the 2D static
+            // path draws the room once into the scroll surface and InternalDraw composites the carousel
+            // avatars over it every frame via DrawAvatars, at ~16ms. The ForceImmediate full redraw that
+            // FIX-A armed here measured ~155ms/frame (~6fps) on the Moto G7 (1400+ hitches, static=0), so it
+            // is no longer armed in any CAS mode. Keep the explicit false per frame as a regression guard:
+            // if a future change hides the wheel sims under the static path again, re-arm with
+            // (Mode == UICASMode.SimEdit) — that is the documented fallback.
+            World.State.ForceImmediate = false;
             switch (Mode)
             {
                 case UICASMode.FamilySelect:
@@ -1066,11 +1114,26 @@ namespace Simitone.Client.UI.Screens
             }
             vm.CloseNet(VMCloseNetReason.LeaveLot);
             GameFacade.Scenes.Remove(World);
+            // SPEC-BETA2 (FIX-A trava): clear the wheel's immediate-render flag while the state is still
+            // reachable, so nothing can sample a stale armed flag between here and the world teardown.
+            World.State.ForceImmediate = false;
             World.Dispose();
             vm.SuppressBHAVChanges();
             vm = null;
             World = null;
             Driver = null;
+            // SPEC-BETA2 (FIX-C): the world, VM and carousel avatars above were the CAS lot's entire managed
+            // footprint; drop the screen's own large references too so the collection below can actually
+            // return them instead of waiting for a random future gen2 pass. Runs exactly once per CAS
+            // transition (this is the travel/loading boundary — never a per-frame path). TimedReferenceController
+            // above already dereferenced the provider texture caches; this pass collects them and the
+            // World/VM/avatar graph while the travel animation hides the cost.
+            HeadAvatars = null;
+            BodyAvatars = null;
+            RepresentFamily.Clear();
+            WIPFamily.Clear();
+            GC.Collect(2, GCCollectionMode.Optimized);
+            GC.WaitForPendingFinalizers();
         }
 
         public void InitializeLot()

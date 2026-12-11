@@ -513,6 +513,47 @@ namespace Simitone.Client.UI.Panels
             BlockingDialog = null;
         }
 
+        /// <summary>
+        /// SPEC-BETA2 (F1): Android Back on a lot VM blocking dialog must resolve the dialog through the same
+        /// response path as its buttons — removing only the UI would leave the VM blocked forever (simulation
+        /// soft-lock: speed stuck at the blocking value, clock frozen). Sends the least-committal answer
+        /// (Cancel &gt; No &gt; first button). Returns false when there is no blocking dialog, or it is not the
+        /// topmost open dialog, so the caller can fall back to closing the topmost popup normally.
+        /// </summary>
+        public bool TryCancelBlockingDialog(Func<UIElement, bool> isTopDialog)
+        {
+            if (BlockingDialog == null) return false;
+            if (isTopDialog != null && !isTopDialog(BlockingDialog)) return false;
+
+            if (BlockingDialog is UIMobileAlert alert)
+            {
+                DialogResponse(GetLeastCommittalResponseCode(alert));
+                return true;
+            }
+            if (BlockingDialog is UICallNeighborAlert phone)
+            {
+                phone.CancelFromBack();
+                return true;
+            }
+            if (BlockingDialog is UISelectSkinAlert skin)
+            {
+                skin.CancelFromBack();
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Maps the dialog's button set to the response code the VM treats as the least-committal answer:
+        /// Cancel (code 2) for YesNoCancel, No (code 1) for YesNo, and the single OK button otherwise.
+        /// </summary>
+        private static byte GetLeastCommittalResponseCode(UIMobileAlert alert)
+        {
+            if (alert.ButtonMap.ContainsKey(UIAlertButtonType.Cancel)) return 2;
+            if (alert.ButtonMap.ContainsKey(UIAlertButtonType.No)) return 1;
+            return 0;
+        }
+
         private void OnMouse(UIMouseEventType type, UpdateState state)
         {
             if (!vm.Ready) return;
@@ -1296,11 +1337,11 @@ namespace Simitone.Client.UI.Panels
                     int recut = 0;
                     if (FSOEnvironment.SoftwareKeyboard)
                     {
+                        // SPEC-BETA2 (F3): touch has no hover cursor. Putting every room of the floor into the
+                        // cut set drops every wall to a cutaway stub (room-map walls belong to their room), so
+                        // the lot renders without solid walls from the first frame. Keep the full wall envelope;
+                        // the walls-down/walls-up modes remain available through the wall-mode controls.
                         ScratchCutRooms.Clear();
-                        foreach (var room in vm.Context.RoomInfo)
-                        {
-                            if (!room.Room.IsOutside && room.Room.Floor == World.State.Level-1) ScratchCutRooms.Add(room.Room.RoomID);
-                        }
                         finalRooms = ScratchCutRooms;
                     }
                     else

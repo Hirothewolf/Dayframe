@@ -176,6 +176,28 @@ namespace FSO.LotView
 
         public bool ForceImmediate;
 
+        /// <summary>
+        /// SPEC-BETA2 (FIX-B): set by the touch layer while a one-finger pan drag is active. While set,
+        /// the 2D static-surface rebuild is deferred: BlueprintChanges does not mark StaticSurfaceDirty
+        /// for SCROLL and WorldStatic.PreDraw keeps the current surface instead of redrawing the lot.
+        /// The gesture layer owns the flag lifecycle — it is cleared from a single fail-safe point in
+        /// UILotControlTouchHelper.Update (anything other than exactly one held pointer clears it) and
+        /// RequestStaticRebuildOnRelease() is called once on the true->false edge. Default false.
+        /// </summary>
+        public bool SuppressStaticRebuild;
+
+        /// <summary>
+        /// SPEC-BETA2 (FIX-B): called by the pan gesture layer when a drag ends (release/cancel) and the
+        /// view actually moved — re-marks the SCROLL invalidation so the next PreDraw rebuilds the static
+        /// surface once if (and only if) the new viewport left the current ScrollBuffer range. Static
+        /// changes that dirtied the surface during the drag stay pending in StaticSurfaceDirty and are
+        /// consumed by that same first post-release PreDraw.
+        /// </summary>
+        public void RequestStaticRebuildOnRelease()
+        {
+            World.InvalidateScroll();
+        }
+
         public AvatarComponent ScrollAnchor;
 
         private int _WorldSize;

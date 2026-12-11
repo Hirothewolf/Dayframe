@@ -184,6 +184,15 @@ namespace FSO.LotView.Components
             var effect = WorldContent.AvatarEffect;
             var technique = effect.CurrentTechnique;
             var room = (Room > 65530 || Room == 0) ? Room : blueprint.Rooms[Room].Base;
+            // P0 (SPEC-BETA2, CAS SimEdit roulette): sentinel room ids (>= 65531 — the CAS carousel
+            // avatars live at OUT_OF_WORLD positions and carry the computed sentinel 65532, as do
+            // sims in transit on the main lot) have no RoomColors entry; the zero-initialized slot
+            // sampled as a fully transparent ambient on the non-advanced-lighting path (the GLES
+            // SoftwareDepth host forces LightingMode 0), so out-of-world avatars drew invisible
+            // while the desktop build (AdvancedLighting on) bypassed the lookup entirely. Use the
+            // white "special" slot 65535 — the same one GetObjectThumb lights out-of-world objects
+            // with — restoring parity with the desktop ambient for every sentinel room.
+            if (room > 65530) room = 65535;
             foreach (var pass in technique.Passes)
             {
                 effect.Parameters["ObjectID"].SetValue(ObjectID / 65535f);
@@ -205,12 +214,18 @@ namespace FSO.LotView.Components
         {
             var pos = Position;
             Avatar.Position = WorldSpace.GetWorldFromTile(pos);
-            if (Avatar.Skeleton == null) return;
+            if (Avatar.Skeleton == null)
+            {
+                return;
+            }
             var headpos = Avatar.Skeleton.GetBone("HEAD").AbsolutePosition / 3.0f;
             var tHead1 = Vector3.Transform(new Vector3(headpos.X, headpos.Z, headpos.Y), Matrix.CreateRotationZ((float)(RadianDirection + Math.PI)));
             var transhead = tHead1 + pos - new Vector3(0.5f, 0.5f, 0f);
 
-            if (!Visible) return;
+            if (!Visible)
+            {
+                return;
+            }
 
             if (Avatar != null){
 

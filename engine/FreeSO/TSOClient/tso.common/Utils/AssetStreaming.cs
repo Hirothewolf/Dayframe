@@ -113,7 +113,16 @@ namespace FSO.Common.Utils
             }
             else
             {
+                // Stutter probe: outside streaming windows (normal gameplay) the decode provider —
+                // SPR/SPR2 DecodeIfRequired plus mip/DXT generation — runs synchronously on the
+                // calling thread and is a primary hitch cause; its cost is accumulated with the
+                // SetData upload below. The Task.Run branch decodes off-thread during loading
+                // screens and is deliberately not counted (it does not stall the frame).
+                // SPEC-BETA2: probe-gated — desktop (probe disabled) skips even the timestamp reads.
+                var probeOn = HitchProbeMetrics.Enabled;
+                var decodeStart = probeOn ? Stopwatch.GetTimestamp() : 0;
                 var data = dataProvider();
+                if (probeOn) HitchProbeMetrics.AddTextureWork(Stopwatch.GetTimestamp() - decodeStart);
 
                 TextureUtils.UploadTexData(tex, data);
             }

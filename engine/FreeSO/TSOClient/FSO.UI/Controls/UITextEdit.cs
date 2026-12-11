@@ -325,7 +325,12 @@ namespace FSO.Client.UI.Controls
                     SelectionEnd = -1;
                     m_IsDraggingSelection = true;
 
+                    // SPEC-BETA2 (U1): tapping an already-focused field re-raises the soft keyboard — SetFocus
+                    // does not repeat the focus event, so without this the IME would stay hidden after a manual
+                    // dismiss until the user blurs and re-focuses the field. No-op on desktop.
+                    var wasAlreadyFocused = state.InputManager.GetFocus() == this;
                     state.InputManager.SetFocus(this);
+                    if (wasAlreadyFocused) FSO.Common.Rendering.Framework.IO.PlatformTextInputHandler.Default.ShowSoftInput();
                     break;
 
                 case UIMouseEventType.MouseOver:

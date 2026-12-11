@@ -841,6 +841,15 @@ namespace Simitone.Client.UI.Screens
             World = null;
             Driver = null;
             LotControl = null;
+            // SPEC-BETA2 (FIX-C): the teardown above dropped the last screen references to the lot's managed
+            // graph — world render state, VM entities/avatars, object pools. Collect exactly once at this
+            // loading/travel boundary (never per frame; the early return above keeps first-entry loads free)
+            // so the destination — neighborhood, CAS or the next lot — does not carry the old lot in gen2
+            // until some random future collection. TimedReferenceController.Clear above already dereferenced
+            // the provider texture caches; this pass collects them and the World/VM graph while the travel
+            // transition hides the cost. Used by ExitLot, lot switches and CAS move-in hand-offs alike.
+            GC.Collect(2, GCCollectionMode.Optimized);
+            GC.WaitForPendingFinalizers();
         }
 
         private VMMarshal SavedLot;
