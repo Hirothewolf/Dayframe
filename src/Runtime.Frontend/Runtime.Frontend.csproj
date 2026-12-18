@@ -8,7 +8,7 @@
     <RootNamespace>RuntimeLab.Frontend</RootNamespace>
     <Product>Dayframe</Product>
     <Title>Dayframe</Title>
-    <Version Condition="'$(Version)' == ''">0.1.0-beta.1</Version>
+    <Version Condition="'$(Version)' == ''">0.1.0-beta.2</Version>
     <ApplicationIcon>..\..\assets\icons\windows\dayframe.ico</ApplicationIcon>
     <PublishAot>false</PublishAot>
     <PublishTrimmed>false</PublishTrimmed>

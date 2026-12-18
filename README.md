@@ -3,19 +3,19 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/status-Beta%20(v0.1.0--beta.1)-E5A93B?style=flat-square&labelColor=1B3160" alt="Status: Beta v0.1.0-beta.1" />
+  <img src="https://img.shields.io/badge/status-Beta%20(v0.1.0--beta.2)-E5A93B?style=flat-square&labelColor=1B3160" alt="Status: Beta v0.1.0-beta.2" />
   <img src="https://img.shields.io/badge/license-MPL--2.0-FAF6EC?style=flat-square&labelColor=1B3160" alt="License: MPL-2.0" />
   <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20Android-6ED4A6?style=flat-square&labelColor=1B3160" alt="Platforms: Windows, Linux, Android" />
 </p>
 
 > [!IMPORTANT]
-> **Public Beta (`v0.1.0-beta.1`) — Bring Your Own Assets (BYOA):** Dayframe is an independent open-source engine reimplementation and does **not** include any copyrighted files from *The Sims 1*. You must provide your own legally owned copy of the game. See [Known Beta Limitations](#known-beta-limitations) before testing.
+> **Public Beta (`v0.1.0-beta.2`) — Bring Your Own Assets (BYOA):** Dayframe is an independent open-source engine reimplementation and does **not** include any copyrighted files from *The Sims 1*. You must provide your own legally owned copy of the game. See [Known Beta Limitations](#known-beta-limitations) before testing.
 
 **Dayframe** is an open-source, cross-platform runtime for *The Sims 1*, forked from **FreeSO** and **Simitone** and engineered to deliver a plug-and-play experience with **Android (ARM64 / x86_64)** as a first-class platform alongside **Windows** and **Linux (x64 / ARM64)**.
 
 - **Zero-setup onboarding:** double-click on Desktop or install the self-contained APK on Android — no PC sync, no command-line arguments, and no manual config editing.
 - **Read-only source safety:** imports from your installed game folder, *Complete Collection* media, or `.zip` archive into an isolated workspace without ever altering your original copy.
-- **Blueprint UI & Localization:** unified clean-room interface available in **English**, **Português (Brasil)**, and **Español**.
+- **Blueprint UI & Localization:** unified clean-room interface available in **12 languages** (English, Português (Brasil), Español, Français, Deutsch, Italiano, Nederlands, Polski, Svenska, Dansk, Norsk, and Suomi).
 
 ---
 
@@ -75,10 +75,8 @@ Once complete, Dayframe launches straight into the neighborhood — and every su
 
 ## Known Beta Limitations
 
-Dayframe `v0.1.0-beta.1` is playable on both Desktop and Android, with the following mobile items still **Work in Progress (WIP)** and tracked for upcoming beta releases:
-- **Android on-screen virtual keyboard (WIP):** virtual keyboard input in text boxes (such as family/Sim naming fields) is still in development in `v0.1.0-beta.1`.
-- **Android Create-a-Sim (CAS) Sim rendering (WIP):** Sim model rendering inside the Create-a-Sim screen is still in development on Android.
-- **Android Buy Mode previews & Family Select:** some Buy Mode item previews and the Family Select house backdrop are being refined for upcoming betas.
+Dayframe `v0.1.0-beta.2` is playable on both Desktop and Android, with the following mobile items still **Work in Progress (WIP)** and tracked for upcoming releases:
+- **Android Buy Mode previews & Family Select:** some Buy Mode item previews and the Family Select house backdrop are being refined for upcoming releases.
 - **Android hardware depth:** Android currently defaults to the validated `SoftwareDepth` GLES2 path for broad Adreno/Mali compatibility.
 
 ---
